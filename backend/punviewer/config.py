@@ -41,6 +41,9 @@ class Config:
     osm_api_url: str = field(default_factory=lambda: _env("OSM_API_URL", "https://api.openstreetmap.org/api/0.6"))
     osm_replication_interval: int = field(default_factory=lambda: _int("OSM_REPLICATION_INTERVAL", 60))
     # Maximum MB of diffs applied in one transaction.
+    # If the regional minutely mirror falls this many minutes behind, use the
+    # planet minutely diffs instead (same sequence numbers, filtered to the region).
+    osm_mirror_max_lag_min: int = field(default_factory=lambda: _int("OSM_MIRROR_MAX_LAG_MIN", 10))
     osm_max_batch_mb: int = field(default_factory=lambda: _int("OSM_MAX_BATCH_MB", 64))
     # Re-import the full extract every N days to correct any drift (0 = never).
     osm_resync_days: int = field(default_factory=lambda: _int("OSM_RESYNC_DAYS", 30))

@@ -361,6 +361,13 @@ def fetch_full(http: httpx.Client, cfg: Config, osm_type: str, osm_id: int) -> O
 GRANULARITY_PERIOD = {"minute": timedelta(minutes=1), "hour": timedelta(hours=1), "day": timedelta(days=1)}
 
 
+def _server(cfg: Config, url: str) -> ReplicationServer:
+    server = ReplicationServer(url)
+    server.set_request_parameter("headers", {"User-Agent": cfg.user_agent})
+    server.set_request_parameter("timeout", 60)  # never hang on a stalled mirror
+    return server
+
+
 def pick_granularity(lag: timedelta) -> str:
     # Regional minutely diffs are small; planet hour/day files catch up long
     # outages in a few large steps.
@@ -382,8 +389,7 @@ def replicate_once(cfg: Config, conn: psycopg.Connection) -> dict:
     lag = now - ts
     gran = pick_granularity(lag)
     url = cfg.osm_minute_url if gran == "minute" else f"{cfg.osm_replication_base}/{gran}/"
-    server = ReplicationServer(url)
-    server.set_request_parameter("headers", {"User-Agent": cfg.user_agent})
+    server = _server(cfg, url)
 
     if state.get("granularity") == gran and state.get("sequence") is not None:
         start = int(state["sequence"]) + 1
@@ -396,6 +402,20 @@ def replicate_once(cfg: Config, conn: psycopg.Connection) -> dict:
         log.info("replication: switching to %s diffs from sequence %d (lag %s)", gran, start, lag)
 
     latest = server.get_state_info()
+    source = "region" if gran == "minute" else "planet"
+    if gran == "minute" and cfg.osm_mirror_max_lag_min > 0:
+        # The regional mirror publishes in bursts and can fall far behind the
+        # planet. Its sequence numbers are the planet's, so when it lags we can
+        # continue from the planet minutely diffs and switch back later.
+        mirror_lag = now - latest.timestamp if latest is not None else None
+        if mirror_lag is None or mirror_lag > timedelta(minutes=cfg.osm_mirror_max_lag_min):
+            planet = _server(cfg, f"{cfg.osm_replication_base}/minute/")
+            planet_latest = planet.get_state_info()
+            if planet_latest is not None and (latest is None or planet_latest.sequence > latest.sequence):
+                if state.get("source") != "planet":
+                    log.info("regional mirror is %s behind, using planet minutely diffs",
+                             str(mirror_lag).split(".")[0] if mirror_lag else "unreachable and")
+                server, latest, source = planet, planet_latest, "planet"
     if latest is None:
         raise RuntimeError("replication server unreachable")
     if start > latest.sequence:
@@ -435,11 +455,12 @@ def replicate_once(cfg: Config, conn: psycopg.Connection) -> dict:
     new_ts = info.timestamp if info else ts
     with conn.transaction():
         changed = write_objects(conn, cfg, upserts, deletes)
-        db.set_state(conn, "osm", {**state, "timestamp": new_ts.isoformat(), "granularity": gran, "sequence": end_seq})
+        db.set_state(conn, "osm", {**state, "timestamp": new_ts.isoformat(), "granularity": gran, "sequence": end_seq,
+                                        "source": source})
         if changed:
             db.mark_dirty(conn, f"osm-{gran}")
     conn.commit()
-    log.info("replication %s %d..%d: +%d -%d changes=%d, data up to %s", gran, start, end_seq,
+    log.info("replication %s (%s) %d..%d: +%d -%d changes=%d, data up to %s", gran, source, start, end_seq,
              len(upserts), len(deletes), changed, new_ts.isoformat())
     return {"granularity": gran, "applied": end_seq - start + 1, "changed": changed,
             "lag_s": (now - new_ts).total_seconds(), "caught_up": end_seq >= latest.sequence}
