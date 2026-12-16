@@ -176,8 +176,16 @@ DATABASE_URL=postgresql://pun:pun@localhost:5432/pun pytest backend/tests
 
 ## Basemap
 
-The map uses the official OpenStreetMap vector tiles (`vector.openstreetmap.org`,
-Shortbread schema) with the CC0 "colorful" style. The tiles are loaded from
-OSM directly, within the [vector tile usage policy](https://operations.osmfoundation.org/policies/vector/).
-The style, sprites and glyphs are copied into `web/basemap/`, because that
-server only allows cross-origin requests for them from openstreetmap.org.
+The map uses MapTiler (OpenMapTiles schema, "openstreetmap" style) when
+`maptilerKey` is set in `web/config.js`. The key is sent by every browser, so
+restrict it to the site's origins in the MapTiler dashboard. Free-plan terms
+the panel follows: the MapTiler logo (linked to maptiler.com) and the
+"© MapTiler © OpenStreetMap contributors" attribution are always visible, tiles
+are requested directly from MapTiler (no proxy or server-side cache), and the
+plan is limited to non-commercial use.
+
+Without a key it falls back to the official OpenStreetMap vector tiles
+(`vector.openstreetmap.org`, Shortbread schema) with the CC0 "colorful" style,
+within the [vector tile usage policy](https://operations.osmfoundation.org/policies/vector/).
+That style, its sprites and glyphs are copied into `web/basemap/`, because the
+OSM server only allows cross-origin requests for them from openstreetmap.org.

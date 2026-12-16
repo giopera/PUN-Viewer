@@ -111,13 +111,28 @@
   document.getElementById("dump").href = `${API}/v1/dumps/latest.osm.pbf`;
 
   // ---------------------------------------------------------------- mappa
+  const MAPTILER = !!cfg.maptilerKey;
+  if (MAPTILER) {
+    // Logo MapTiler con link, obbligatorio nel piano gratuito.
+    const logo = document.createElement("a");
+    logo.className = "maptiler-logo";
+    logo.href = "https://www.maptiler.com";
+    logo.target = "_blank";
+    logo.rel = "noopener";
+    logo.innerHTML = '<img src="https://api.maptiler.com/resources/logo.svg" alt="MapTiler logo">';
+    document.body.appendChild(logo);
+    document.body.classList.add("has-maptiler");
+  }
   const map = new maplibregl.Map({
     container: "map",
-    style: cfg.styleUrl,
+    style: MAPTILER
+      ? `https://api.maptiler.com/maps/${encodeURIComponent(cfg.maptilerMap || "openstreetmap")}/style.json?key=${encodeURIComponent(cfg.maptilerKey)}`
+      : cfg.fallbackStyleUrl || cfg.styleUrl,
     center: cfg.center,
     zoom: cfg.zoom,
     hash: true,
-    attributionControl: { compact: true },
+    // Il piano gratuito MapTiler richiede l'attribuzione sempre visibile.
+    attributionControl: { compact: !MAPTILER },
     // Lo stile locale usa https://basemap.invalid/ per i propri sprite e font.
     transformRequest: (url) => (url.startsWith("https://basemap.invalid/")
       ? { url: new URL("basemap/" + url.slice(24), location.href).href } : undefined),
