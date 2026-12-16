@@ -33,5 +33,18 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: web
+      # The Pages API sometimes cannot see a just-uploaded artifact yet
+      # ("Fetching artifact metadata failed"): wait and retry, twice.
       - id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - if: steps.deployment.outcome == 'failure'
+        run: sleep 45
+      - id: retry1
+        if: steps.deployment.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+      - if: steps.deployment.outcome == 'failure' && steps.retry1.outcome == 'failure'
+        run: sleep 90
+      - if: steps.deployment.outcome == 'failure' && steps.retry1.outcome == 'failure'
         uses: actions/deploy-pages@v4
