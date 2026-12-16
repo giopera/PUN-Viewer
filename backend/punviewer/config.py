@@ -59,7 +59,7 @@ class Config:
     # Conflation
     match_radius_m: float = field(default_factory=lambda: _float("MATCH_RADIUS_M", 150))
     near_radius_m: float = field(default_factory=lambda: _float("NEAR_RADIUS_M", 50))
-    conflate_min_interval: int = field(default_factory=lambda: _int("CONFLATE_MIN_INTERVAL", 600))
+    conflate_min_interval: int = field(default_factory=lambda: _int("CONFLATE_MIN_INTERVAL", 180))
     exports_keep: int = field(default_factory=lambda: _int("EXPORTS_KEEP", 14))
 
     # API

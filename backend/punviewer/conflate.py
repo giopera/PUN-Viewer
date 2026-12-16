@@ -285,6 +285,7 @@ def classify(c: Cand, near: float) -> str | None:
 def run(cfg: Config, conn: psycopg.Connection) -> dict:
     t0 = time.time()
     dirty = db.get_state(conn, "conflation.dirty") or {}
+    osm_ts = (db.get_state(conn, "osm") or {}).get("timestamp")  # OSM data this run reflects
     pun = {r[0]: (r[1], r[2], r[3]) for r in conn.execute(
         "SELECT ref, ST_X(geom), ST_Y(geom), tags FROM pun_station")}
     osm = {(r[0], r[1]): (r[2], r[3], r[4], r[5], r[6]) for r in conn.execute(
@@ -406,7 +407,7 @@ def run(cfg: Config, conn: psycopg.Connection) -> dict:
                               db.dumps(otags) if otags is not None else None, dist, score,
                               db.dumps(diff) if diff is not None else None,
                               db.dumps(cands) if cands is not None else None, gen))
-        stats = {"generation": gen, "model": MODEL_VERSION, "built_at": datetime.now(timezone.utc).isoformat(), "counts": counts,
+        stats = {"generation": gen, "model": MODEL_VERSION, "osm_timestamp": osm_ts, "built_at": datetime.now(timezone.utc).isoformat(), "counts": counts,
                  "tag_counts": tag_counts, "ambiguous": n_ambiguous,
                  "pun_total": len(pun), "osm_total": len(osm), "duration_s": round(time.time() - t0, 1)}
         db.set_state(conn, "conflation", stats)

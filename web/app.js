@@ -607,7 +607,8 @@
       el.innerHTML = `<div class="state">${esc(text)}</div>
         <div>Dati PUN (All The Places): ${esc(s.pun?.run_id ? fmtDate(s.pun.run_end || s.pun.run_start) : "non caricati")}</div>
         <div>Dati OSM aggiornati al: ${fmtDate(s.osm?.data_timestamp)}</div>
-        <div>Ultimo confronto: ${fmtDate(s.conflation?.built_at)}</div>
+        <div>Confronto aggiornato ai dati OSM del: ${fmtDate(s.current_as_of || s.conflation?.built_at)}</div>
+        <div>Ultimo ricalcolo: ${fmtDate(s.conflation?.built_at)}</div>
         ${s.warnings?.length ? `<div>${esc(s.warnings.map((w) => w.message).join("; "))}</div>` : ""}`;
     } catch (err) {
       statusEl.dataset.state = "bad";

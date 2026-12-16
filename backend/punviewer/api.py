@@ -265,6 +265,10 @@ async def status(request: Request):
                 "sequence": osm.get("sequence"), "bootstrap_at": osm.get("bootstrap_at")},
         "conflation": val("conflation"),
         "pending_rebuild": val("conflation.dirty") is not None,
+        # OSM data the comparison reflects: everything replicated so far, unless a
+        # relevant change is still waiting for the next rebuild.
+        "current_as_of": ((val("conflation") or {}).get("osm_timestamp") if val("conflation.dirty") is not None
+                          else (val("osm") or {}).get("timestamp")),
         "updater_heartbeat": val("updater.heartbeat"),
         "errors": errors,
         "warnings": warnings,
