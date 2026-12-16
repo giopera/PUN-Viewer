@@ -24,20 +24,41 @@
   const saved = JSON.parse(localStorage.getItem("pv-types") || "null");
   const enabled = new Set(saved || TYPES.map(([t]) => t));
 
-  // ---------------------------------------------------------------- filters
-  const filtersEl = document.getElementById("filters");
+  // ---------------------------------------------------------------- legend
+  // Click a name to show or hide the category; hidden ones get a faded dot.
+  // Hovering shows the description and the count for all of Italy.
+  const legendEl = document.getElementById("legend");
+  const legendItems = {};
   for (const [t, color, desc] of TYPES) {
-    const label = document.createElement("label");
-    label.innerHTML = `<input type="checkbox" ${enabled.has(t) ? "checked" : ""}>
-      <span class="swatch" style="background:${color}"></span><b>${t.replace("_", " ")}</b>
-      <span class="desc">${desc}</span>`;
-    label.querySelector("input").addEventListener("change", (e) => {
-      e.target.checked ? enabled.add(t) : enabled.delete(t);
+    const btn = document.createElement("button");
+    btn.className = "lg-item";
+    btn.type = "button";
+    btn.setAttribute("aria-pressed", String(enabled.has(t)));
+    btn.title = desc;  // fallback for touch screens
+    btn.innerHTML = `<span class="swatch" style="background:${color}"></span>
+      <span class="name">${t.replace("_", " ")}</span><span class="tip">${desc}<span class="count"></span></span>`;
+    btn.addEventListener("click", () => {
+      enabled.has(t) ? enabled.delete(t) : enabled.add(t);
+      btn.setAttribute("aria-pressed", String(enabled.has(t)));
       localStorage.setItem("pv-types", JSON.stringify([...enabled]));
       refresh();
     });
-    filtersEl.appendChild(label);
+    legendItems[t] = btn;
+    legendEl.appendChild(btn);
   }
+
+  // ---------------------------------------------------------------- status dot
+  const statusEl = document.getElementById("status");
+  const statusBtn = document.getElementById("status-toggle");
+  const statusBody = document.getElementById("status-body");
+  function setOpen(open) {
+    statusBody.hidden = !open;
+    statusBtn.setAttribute("aria-expanded", String(open));
+  }
+  statusBtn.addEventListener("click", () => setOpen(statusBody.hidden));
+  document.addEventListener("keydown", (e) => e.key === "Escape" && setOpen(false));
+  document.getElementById("map").addEventListener("pointerdown", () => setOpen(false));
+
   let opTimer;
   document.getElementById("operator").addEventListener("input", () => {
     clearTimeout(opTimer);
@@ -214,37 +235,42 @@
     </div>`);
   }
 
-  // ---------------------------------------------------------------- side panel
+  // ---------------------------------------------------------------- status + stats
   const fmtDate = (s) => (s ? new Date(s).toLocaleString() : "unknown");
   async function loadStatus() {
-    const el = document.getElementById("status");
+    const el = document.getElementById("status-details");
     try {
       const s = await (await fetch(`${API}/v1/status`)).json();
-      el.innerHTML = `<b class="${s.ok ? "ok" : "bad"}">${s.ok ? "● Up to date" : "● Attention needed"}</b>
+      const lagMin = s.osm?.data_timestamp ? (Date.now() - new Date(s.osm.data_timestamp)) / 60000 : Infinity;
+      const errors = Object.keys(s.errors || {});
+      let state, text;
+      if (errors.length) { state = "bad"; text = "Update problem: " + errors.join(", "); }
+      else if (!s.conflation || s.pending_rebuild && lagMin > 30) { state = "updating"; text = "Catching up with OSM"; }
+      else { state = "ok"; text = "Up to date"; }
+      statusEl.dataset.state = state;
+      statusBtn.title = text;
+      el.innerHTML = `<div class="state">${esc(text)}</div>
         <div>PUN (All The Places run): ${esc(s.pun?.run_id || "not loaded")}</div>
         <div>OSM data up to: ${fmtDate(s.osm?.data_timestamp)}</div>
         <div>Last comparison: ${fmtDate(s.conflation?.built_at)}</div>
-        ${s.warnings?.length ? `<div class="bad">${esc(s.warnings.map((w) => w.message).join("; "))}</div>` : ""}`;
+        ${s.warnings?.length ? `<div>${esc(s.warnings.map((w) => w.message).join("; "))}</div>` : ""}`;
     } catch (err) {
-      el.innerHTML = `<b class="bad">● API unreachable</b><div>${esc(API)}</div>`;
+      statusEl.dataset.state = "bad";
+      statusBtn.title = "API unreachable";
+      el.innerHTML = `<div class="state">API unreachable</div><div>${esc(API)}</div>`;
     }
   }
 
   async function loadStats() {
     try {
       const s = await (await fetch(`${API}/v1/stats`)).json();
-      const total = Object.values(s.counts).reduce((a, b) => a + b, 0) || 1;
-      document.getElementById("stats").innerHTML = "<table>" + TYPES.map(([t, c]) => {
-        const n = s.counts[t] || 0;
-        return `<tr><td>${t.replace("_", " ")}</td><td class="n">${n.toLocaleString()}</td>
-          <td style="width:40%"><div class="bar" style="width:${(100 * n / total).toFixed(1)}%;background:${c}"></div></td></tr>`;
-      }).join("") + "</table>";
-    } catch (err) {
-      document.getElementById("stats").textContent = "Unavailable";
-    }
+      for (const [t] of TYPES) {
+        legendItems[t].querySelector(".count").innerHTML = ` · <b>${(s.counts[t] || 0).toLocaleString()}</b> in Italy`;
+      }
+    } catch (err) { /* counts are optional */ }
   }
 
   loadStatus();
   loadStats();
-  setInterval(loadStatus, 5 * 60 * 1000);
+  setInterval(() => { loadStatus(); loadStats(); }, 5 * 60 * 1000);
 })();

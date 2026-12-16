@@ -9,31 +9,30 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <aside id="panel">
-    <header>
-      <h1>PUN Viewer</h1>
-      <p class="sub">Italy's national charging registry (PUN) compared with OpenStreetMap</p>
-    </header>
-    <section id="status" class="card">Loading status…</section>
-    <section class="card">
-      <h2>Match types</h2>
-      <div id="filters"></div>
-      <label class="op">Operator contains <input id="operator" type="search" placeholder="e.g. Enel"></label>
-    </section>
-    <section class="card" id="stats-card">
-      <h2>All of Italy</h2>
-      <div id="stats"></div>
-    </section>
-    <section class="card small">
-      <p>Lines join a PUN station to its matched OSM object. Click a point for details, links to OSM and editors.</p>
-      <p>Data: <a href="https://www.piattaformaunicanazionale.it/">PUN</a> via
-        <a href="https://www.alltheplaces.xyz/">All The Places</a>;
-        © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL).
-        <a id="dump" href="#">Download latest snapshot (.osm.pbf)</a> ·
-        <a href="https://github.com/giopera/PUN-Viewer">Source</a></p>
-    </section>
-  </aside>
   <main id="map"></main>
+
+  <!-- Status: a small dot that expands into the info card. -->
+  <section id="status" class="status" data-state="loading">
+    <button id="status-toggle" class="status-toggle" aria-expanded="false" aria-controls="status-body" title="Data status">
+      <span class="dot"></span><span class="status-label">PUN Viewer</span>
+    </button>
+    <div id="status-body" class="status-body" hidden>
+      <h1>PUN Viewer</h1>
+      <p class="sub">Italy's national charging registry (PUN) compared with OpenStreetMap.</p>
+      <div id="status-details" class="details">Loading…</div>
+      <label class="op">Operator contains <input id="operator" type="search" placeholder="e.g. Enel"></label>
+      <p class="small">Lines join a PUN station to its matched OSM object. Click a point for details and editor links.</p>
+      <p class="small">Data: <a href="https://www.piattaformaunicanazionale.it/">PUN</a> via
+        <a href="https://www.alltheplaces.xyz/">All The Places</a>;
+        © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL).<br>
+        <a id="dump" href="#">Latest snapshot (.osm.pbf)</a> ·
+        <a href="https://github.com/giopera/PUN-Viewer">Source</a></p>
+    </div>
+  </section>
+
+  <!-- Legend: click a name to show or hide that category. -->
+  <section id="legend" class="legend" aria-label="Legend"></section>
+
   <div id="loading" hidden>Loading…</div>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="config.js"></script>
