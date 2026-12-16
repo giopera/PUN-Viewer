@@ -512,10 +512,62 @@
   }
 
   // ---------------------------------------------------------------- popup stazione
-  function josmTags(tags) {
-    const keep = Object.entries(tags || {}).filter(([k]) => !k.startsWith("addr:") && !k.startsWith("@") && k !== "ref");
-    return [["amenity", "charging_station"], ...keep].map(([k, v]) => `${k}=${v}`).join("|");
+  // ---------------------------------------------------------------- editor
+  // Tag proposti per OSM a partire dal PUN: niente indirizzo né metadati; il codice
+  // PUN va in ref:PUN, così il prossimo confronto lo abbina "per codice".
+  function proposedTags(ptags, ref) {
+    const out = { amenity: "charging_station" };
+    for (const [k, v] of Object.entries(ptags || {})) {
+      if (k.startsWith("addr:") || k.startsWith("@") || k === "ref" || v == null || v === "") continue;
+      out[k] = String(v);
+    }
+    if (ref) out["ref:PUN"] = ref;
+    return out;
   }
+  const CHANGESET = {
+    comment: "Stazioni di ricarica: dati dalla Piattaforma Unica Nazionale (PUN) tramite CSCS",
+    source: "PUN (Piattaforma Unica Nazionale) via All The Places",
+    hashtags: "#CSCS",
+  };
+  const tagText = (tags) => Object.entries(tags).map(([k, v]) => `${k}=${v}`).join("\n");
+  const josmTagParam = (tags) => encodeURIComponent(Object.entries(tags).map(([k, v]) => `${k}=${v}`).join("|"));
+  const idHash = (extra) => new URLSearchParams({ ...extra, ...CHANGESET }).toString().replace(/\+/g, "%20");
+  const JOSM = "http://127.0.0.1:8111";
+
+  // JOSM: scarica l'area (con commento e fonte del changeset), poi esegue il comando.
+  async function josm(lat, lon, then) {
+    const d = 0.0008;
+    const f = (v) => (+v).toFixed(6);
+    const q = new URLSearchParams({ left: f(lon - d), right: f(+lon + d), bottom: f(lat - d), top: f(+lat + d),
+      changeset_comment: CHANGESET.comment, changeset_source: CHANGESET.source, changeset_hashtags: CHANGESET.hashtags });
+    try {
+      await fetch(`${JOSM}/load_and_zoom?${q}${then.select ? `&select=${then.select}` : ""}${then.addtags ? `&addtags=${then.addtags}` : ""}`, { mode: "no-cors" });
+      if (then.addNode) await fetch(`${JOSM}/add_node?lon=${lon}&lat=${lat}&addtags=${then.addNode}`, { mode: "no-cors" });
+      return true;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  // Pulsanti nel popup/pannello (delegati: il contenuto viene ricreato a ogni apertura).
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-josm],[data-copy]");
+    if (!b) return;
+    e.preventDefault();
+    if (b.dataset.copy != null) {
+      try { await navigator.clipboard.writeText(b.dataset.copy); flash(b, "Copiati ✓"); }
+      catch (err) { flash(b, "Copia non riuscita"); }
+      return;
+    }
+    const o = JSON.parse(b.dataset.josm);
+    flash(b, (await josm(o.lat, o.lon, o)) ? "Inviato a JOSM ✓" : "JOSM non risponde (controllo remoto attivo?)");
+  });
+  function flash(el, text) {
+    const old = el.dataset.label || (el.dataset.label = el.textContent);
+    el.textContent = text;
+    setTimeout(() => (el.textContent = old), 2500);
+  }
+
 
   // ---------------------------------------------------------------- confronto tag
   // Lo stato di ogni tag arriva dal server (stesse regole usate per le categorie):
@@ -598,15 +650,26 @@
     const ptags = pun ? { amenity: "charging_station", ...pun.tags } : {}, otags = osm?.tags || {};
     const table = diffTable(ptags, otags, diff, !!osm);
     const lat = (pun || osm).lat, lon = (pun || osm).lon;
-    const links = [];
+    const links = [], editors = [];
+    const attr = (o) => esc(JSON.stringify(o));
     if (osm) {
       const t = OSM_TYPE[osm.type];
+      // Solo i tag che mancano su OSM: i valori in conflitto vanno controllati a mano.
+      const missing = Object.fromEntries(Object.entries(diff).filter(([, d]) => d[2] === "missing").map(([k, d]) => [k, String(d[0])]));
+      if (pun && !otags["ref:PUN"]) missing["ref:PUN"] = pun.ref;
+      const n = Object.keys(missing).length;
       links.push(`<a href="${osm.url}" target="_blank" rel="noopener">OSM ${t}/${osm.id}</a>`);
-      links.push(`<a href="https://www.openstreetmap.org/edit?editor=id&${t}=${osm.id}" target="_blank" rel="noopener">Modifica in iD</a>`);
-      links.push(`<a href="http://127.0.0.1:8111/load_object?objects=${osm.type}${osm.id}" target="josm">JOSM</a>`);
+      links.push(`<a href="https://www.openstreetmap.org/edit?editor=id&${t}=${osm.id}#${idHash({})}" target="_blank" rel="noopener">Modifica in iD</a>`);
+      editors.push(`<button type="button" class="ed" data-josm="${attr({ lat: osm.lat, lon: osm.lon, select: `${t}${osm.id}`,
+        addtags: n ? josmTagParam(missing) : "" })}">${n ? `JOSM: aggiungi ${n} tag mancanti` : "Apri in JOSM"}</button>`);
+      if (n) editors.push(`<button type="button" class="ed" data-copy="${esc(tagText(missing))}" title="Da incollare nella vista testo dei tag di iD">Copia tag mancanti</button>`);
+    } else if (pun) {
+      const tags = proposedTags(pun.tags, pun.ref);
+      links.push(`<a href="https://www.openstreetmap.org/edit?editor=id#${idHash({ map: `20/${lat}/${lon}` })}" target="_blank" rel="noopener">Aggiungi in iD</a>`);
+      editors.push(`<button type="button" class="ed primary" data-josm="${attr({ lat, lon, addNode: josmTagParam(tags) })}">Aggiungi in JOSM con tutti i tag</button>`);
+      editors.push(`<button type="button" class="ed" data-copy="${esc(tagText(tags))}" title="Da incollare nella vista testo dei tag di iD">Copia tag per iD</button>`);
     } else {
-      links.push(`<a href="https://www.openstreetmap.org/edit?editor=id#map=20/${lat}/${lon}" target="_blank" rel="noopener">Aggiungi in iD</a>`);
-      links.push(`<a href="http://127.0.0.1:8111/add_node?lon=${lon}&lat=${lat}&addtags=${encodeURIComponent(josmTags(ptags))}" target="josm">Aggiungi in JOSM</a>`);
+      links.push(`<a href="https://www.openstreetmap.org/edit?editor=id#map=20/${lat}/${lon}" target="_blank" rel="noopener">Modifica in iD</a>`);
     }
     const cands = (data.candidates || []).map((c) =>
       `<li><a href="https://www.openstreetmap.org/${OSM_TYPE[c.osm_type]}/${c.osm_id}" target="_blank" rel="noopener">${OSM_TYPE[c.osm_type]}/${c.osm_id}</a>
@@ -618,6 +681,7 @@
       <div>${DESC[data.match_type]}${data.distance_m != null ? ` · <b>${NUM.format(data.distance_m)} m</b> di distanza` : ""}</div>
       ${pun ? `<div>${esc(ptags["addr:street_address"] || "")} ${esc(ptags["addr:city"] || "")} · Codice PUN <code>${esc(pun.ref)}</code></div>` : ""}
       <div class="links">${links.join("")}</div>
+      ${editors.length ? `<div class="editors">${editors.join("")}</div>` : ""}
       ${table}
       ${cands ? `<div class="cands"><b>${candTitle}</b><ul>${cands}</ul></div>` : ""}
     </div>`);

@@ -155,3 +155,11 @@ a { color: #2563eb; }
   .diff-table th, .diff-table td { font-size: 12px; }
   .popup .links a { display: inline-block; padding: 4px 0; }
 }
+
+/* ---------- pulsanti editor */
+.popup .editors { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.popup .ed { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 14px; border: 1px solid #cbd5e1; background: #f8fafc;
+  color: var(--fg); cursor: pointer; }
+.popup .ed:hover { background: #eef2f7; }
+.popup .ed.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+.popup .ed.primary:hover { background: #1d4ed8; }
