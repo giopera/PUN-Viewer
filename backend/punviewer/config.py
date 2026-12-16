@@ -56,7 +56,7 @@ class Config:
     exports_keep: int = field(default_factory=lambda: _int("EXPORTS_KEEP", 14))
 
     # API
-    cors_origins: str = field(default_factory=lambda: _env("CORS_ORIGINS", "https://giopera.github.io,http://localhost:5173,http://localhost:8000"))
+    cors_origins: str = field(default_factory=lambda: _env("CORS_ORIGINS", "https://charging.giope.re,https://giopera.github.io,http://localhost:5173,http://localhost:8000"))
     api_max_features: int = field(default_factory=lambda: _int("API_MAX_FEATURES", 4000))
 
     user_agent: str = field(default_factory=lambda: _env("USER_AGENT", "pun-viewer/0.1 (+https://github.com/giopera/PUN-Viewer)"))

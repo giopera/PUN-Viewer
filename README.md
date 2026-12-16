@@ -5,7 +5,7 @@ Compares Italy's national registry of public charging points, the **PUN**
 finds the matching OSM charging station (if any), keeps **both positions**,
 and records the **type of match** and the tags that differ.
 
-- **Web panel:** <https://giopera.github.io/PUN-Viewer/> (static site in `web/`, served by GitHub Pages)
+- **Web panel:** <https://charging.giope.re> (static site in `web/`, served by GitHub Pages)
 - **API:** <https://api.giope.re> (`backend/`, run with Docker Compose)
 
 ```
