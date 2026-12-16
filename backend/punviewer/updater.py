@@ -17,7 +17,7 @@ from datetime import datetime, timedelta, timezone
 
 import psycopg
 
-from . import atp, conflate, db, export, osm
+from . import atp, conflate, db, export, osm, punapi
 from .config import Config, load
 
 log = logging.getLogger("punviewer.updater")
@@ -113,12 +113,25 @@ def step(cfg: Config, conn: psycopg.Connection, backoff: Backoff) -> bool:
                     with conn.transaction():  # keep going without waiting
                         db.set_state(conn, "osm.checked_at", 0)
 
-    last = db.get_state(conn, "atp.checked_at")
+    # PUN: read directly from the PUN API; All The Places only as a fallback
+    # when the direct import has not worked for a while (or is disabled).
+    if cfg.pun_api_url:
+        last = db.get_state(conn, "pun.checked_at")
+        conn.commit()
+        if last is None or time.time() - float(last) >= cfg.pun_check_interval:
+            if run_job("pun", lambda: punapi.run(cfg, conn)) is not None:
+                with conn.transaction():
+                    db.set_state(conn, "pun.checked_at", time.time())
+    snap = db.get_state(conn, "atp") or {}
     conn.commit()
-    if last is None or time.time() - float(last) >= cfg.atp_check_interval:
-        if run_job("atp", lambda: atp.run(cfg, conn)) is not None:
-            with conn.transaction():
-                db.set_state(conn, "atp.checked_at", time.time())
+    direct_ok = snap.get("source") == "pun" and _age(snap.get("imported_at")) < timedelta(hours=cfg.pun_fallback_hours)
+    if not cfg.pun_api_url or not direct_ok:
+        last = db.get_state(conn, "atp.checked_at")
+        conn.commit()
+        if last is None or time.time() - float(last) >= cfg.atp_check_interval:
+            if run_job("atp", lambda: atp.run(cfg, conn)) is not None:
+                with conn.transaction():
+                    db.set_state(conn, "atp.checked_at", time.time())
 
     dirty = db.get_state(conn, "conflation.dirty")
     cstate = db.get_state(conn, "conflation") or {}
@@ -136,7 +149,7 @@ def step(cfg: Config, conn: psycopg.Connection, backoff: Backoff) -> bool:
 def main() -> None:
     parser = argparse.ArgumentParser(description="PUN Viewer updater")
     parser.add_argument("--once", action="store_true", help="run one pass and exit")
-    parser.add_argument("command", nargs="?", choices=["loop", "atp", "osm-bootstrap", "osm-replicate", "conflate",
+    parser.add_argument("command", nargs="?", choices=["loop", "pun", "atp", "osm-bootstrap", "osm-replicate", "conflate",
                                                        "export"], default="loop")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -150,6 +163,9 @@ def main() -> None:
     db.migrate(conn)
     if args.command == "atp":
         atp.run(cfg, conn, force=True)
+        return
+    if args.command == "pun":
+        punapi.run(cfg, conn, force=True)
         return
     if args.command == "osm-bootstrap":
         osm.bootstrap(cfg, conn)

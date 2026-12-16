@@ -1,4 +1,4 @@
-from punviewer.conflate import Cand, canon_operator, classify, compare_value, operator_similarity, socket_overlap, tag_check
+from punviewer.conflate import Cand, evse_cores, canon_operator, classify, compare_value, operator_similarity, socket_overlap, tag_check
 
 
 def test_operator_aliases():
@@ -50,3 +50,24 @@ def test_classify():
     assert classify(_c(120, op=1.0, sock=1.0), 50) == "probable"
     assert classify(_c(120), 50) is None
     assert classify(_c(120, op=0.0), 50) is None
+
+
+def test_evse_ids():
+    pun = "IT*PLN*EE005658*1;IT*PLN*EE005658*2"
+    assert evse_cores(pun) == evse_cores("IT-BEC-EE005658") == {"E005658"}
+    assert evse_cores("IT*ENX*E18XP22T5HK1AG00066*1") == evse_cores("18XP22T5HK1AG00066")
+    assert compare_value("ref:EU:EVSE", pun, "IT*PLN*EE005658*2;IT*PLN*EE005658*1") == "equiv"
+    assert compare_value("ref:EU:EVSE", pun, "IT-BEC-EE005658") == "equiv"
+    assert compare_value("ref:EU:EVSE", pun, "IT*PLN*EE000470*1") == "conflict"
+
+
+def test_punapi_grouping():
+    from punviewer import punapi
+    loc = {"_id": "L1", "address": "Via Trento, 9", "city": "Solagna", "coordinates": {"latitude": 45.8, "longitude": 11.7},
+           "opening_times": {"twentyfourseven": True}}
+    ev = lambda n: {"evse_id": f"IT*PLN*EE000470*{n}", "locationId": "L1", "location": loc, "businessName": "BEC",
+                    "capabilities": ["RFID_READER"], "connectors": [{"standard": "IEC_62196_T2", "max_electric_power": 22144}]}
+    rows = punapi.group([ev(2), {"evse_id": "X", "locationId": "L2", "location": {**loc, "_id": "L2"}, "connectors": []}, ev(1)])
+    tags = {r[0]: r[3] for r in rows}["L1"]
+    assert tags["capacity"] == "2" and tags["socket:type2"] == "2" and tags["socket:type2:output"] == "22.1 kW"
+    assert tags["ref:EU:EVSE"] == "IT*PLN*EE000470*1;IT*PLN*EE000470*2" and tags["opening_hours"] == "24/7"

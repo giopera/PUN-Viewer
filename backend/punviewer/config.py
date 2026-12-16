@@ -31,6 +31,14 @@ class Config:
     # Refuse a new PUN snapshot smaller than this share of the previous one.
     atp_min_ratio: float = field(default_factory=lambda: _float("ATP_MIN_RATIO", 0.8))
 
+    # PUN read directly (preferred: complete locations and EVSE ids). Empty URL
+    # disables it; All The Places is then the only source.
+    pun_api_url: str = field(default_factory=lambda: _env("PUN_API_URL", "https://api.pun.piattaformaunicanazionale.it"))
+    pun_check_interval: int = field(default_factory=lambda: _int("PUN_CHECK_INTERVAL", 24 * 3600))
+    pun_api_delay: float = field(default_factory=lambda: _float("PUN_API_DELAY", 0.1))
+    # Fall back to All The Places when no direct PUN import succeeded for this long.
+    pun_fallback_hours: int = field(default_factory=lambda: _int("PUN_FALLBACK_HOURS", 72))
+
     # OpenStreetMap
     osm_extract_url: str = field(default_factory=lambda: _env("OSM_EXTRACT_URL", "https://download.openstreetmap.fr/extracts/europe/italy.osm.pbf"))
     osm_region_poly_url: str = field(default_factory=lambda: _env("OSM_REGION_POLY_URL", "https://download.openstreetmap.fr/polygons/europe/italy.poly"))

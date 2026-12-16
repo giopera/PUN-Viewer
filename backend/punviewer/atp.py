@@ -42,34 +42,25 @@ def parse_features(path: Path) -> list[tuple[str, float, float, dict]]:
     return out
 
 
-def run(cfg: Config, conn: psycopg.Connection, force: bool = False) -> bool:
-    """Import the latest ATP run if it is new. Returns True if data changed."""
-    with net.client(cfg.user_agent) as http:
-        latest = http.get(cfg.atp_latest_url).raise_for_status().json()
-        run_id = latest["run_id"]
-        state = db.get_state(conn, "atp", {}) or {}
-        conn.commit()
-        if state.get("run_id") == run_id and not force:
-            log.info("ATP run %s already imported", run_id)
-            return False
+def store(cfg: Config, conn: psycopg.Connection, rows: list[tuple[str, float, float, dict]], meta: dict,
+          force: bool = False) -> bool:
+    """Replace the PUN snapshot with `rows` (ref, lon, lat, tags). Returns True if stored.
 
-        url = spider_url(latest, cfg.atp_spider)
-        dest = cfg.data_dir / "atp" / f"{run_id}-{cfg.atp_spider}.geojson"
-        if not dest.exists():
-            log.info("downloading %s", url)
-            net.download(http, url, dest)
-
-    rows = parse_features(dest)
+    Shared by the All The Places import and the direct PUN import. A snapshot
+    much smaller than the previous one is treated as a broken run and kept out.
+    """
+    state = db.get_state(conn, "atp", {}) or {}
+    conn.commit()
+    run_id = meta["run_id"]
     prev = int(state.get("count") or 0)
     if not rows:
-        raise ValueError(f"ATP run {run_id}: spider output is empty")
+        raise ValueError(f"PUN snapshot {run_id} ({meta['source']}) is empty")
     if prev and len(rows) < prev * cfg.atp_min_ratio and not force:
-        # Probably a broken spider run: keep the previous snapshot, flag it.
-        log.warning("ATP run %s has %d stations vs %d before; keeping old data", run_id, len(rows), prev)
+        log.warning("PUN snapshot %s has %d stations vs %d before; keeping old data", run_id, len(rows), prev)
         with conn.transaction():
             db.set_state(conn, "atp.warning", {
                 "run_id": run_id, "count": len(rows), "previous": prev,
-                "message": "new ATP run looks incomplete, previous PUN snapshot kept",
+                "message": "new PUN snapshot looks incomplete, previous one kept",
                 "at": datetime.now(timezone.utc).isoformat(),
             })
         conn.commit()
@@ -92,18 +83,36 @@ def run(cfg: Config, conn: psycopg.Connection, force: bool = False) -> bool:
             ON CONFLICT (ref) DO UPDATE SET geom = EXCLUDED.geom, tags = EXCLUDED.tags,
                 atp_run = EXCLUDED.atp_run, last_seen = now()
         """, (run_id,))
-        db.set_state(conn, "atp", {
-            "run_id": run_id,
-            "count": len(seen),
-            "removed": removed,
-            "run_start": latest.get("start_time"),
-            "run_end": latest.get("end_time"),
-            "imported_at": datetime.now(timezone.utc).isoformat(),
-        })
+        db.set_state(conn, "atp", {**meta, "count": len(seen), "removed": removed,
+                                   "imported_at": datetime.now(timezone.utc).isoformat()})
         conn.execute("DELETE FROM kv_state WHERE key = 'atp.warning'")
-        db.mark_dirty(conn, "atp")
+        db.mark_dirty(conn, meta["source"])
     conn.commit()
-    log.info("imported ATP run %s: %d PUN stations (%d removed)", run_id, len(seen), removed)
+    log.info("imported PUN snapshot %s from %s: %d stations (%d removed)", run_id, meta["source"], len(seen), removed)
+    return True
+
+
+def run(cfg: Config, conn: psycopg.Connection, force: bool = False) -> bool:
+    """Import the latest ATP run if it is new. Returns True if data changed."""
+    with net.client(cfg.user_agent) as http:
+        latest = http.get(cfg.atp_latest_url).raise_for_status().json()
+        run_id = latest["run_id"]
+        state = db.get_state(conn, "atp", {}) or {}
+        conn.commit()
+        if state.get("run_id") == run_id and not force:
+            log.info("ATP run %s already imported", run_id)
+            return False
+
+        url = spider_url(latest, cfg.atp_spider)
+        dest = cfg.data_dir / "atp" / f"{run_id}-{cfg.atp_spider}.geojson"
+        if not dest.exists():
+            log.info("downloading %s", url)
+            net.download(http, url, dest)
+
+    rows = parse_features(dest)
+    meta = {"source": "atp", "run_id": run_id, "run_start": latest.get("start_time"), "run_end": latest.get("end_time")}
+    if not store(cfg, conn, rows, meta, force=force):
+        return False
     # Keep only the latest two raw files.
     files = sorted((cfg.data_dir / "atp").glob(f"*-{cfg.atp_spider}.geojson"))
     for old in files[:-2]:

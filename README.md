@@ -18,7 +18,8 @@ and records the **type of match** and the tags that differ.
 
 | Source | What | How often |
 | --- | --- | --- |
-| [All The Places](https://www.alltheplaces.xyz/), spider `piattaforma_unica_nazionale_it` | One feature per PUN location, with operator, sockets, power, capacity and access tags in OSM style | ATP runs **weekly** (starts on Saturday and is published a few days later). We check `runs/latest.json` every 6 h and download only this spider's GeoJSON. |
+| PUN public API, read directly (`punviewer/punapi.py`) | One feature per PUN location with all its charging points: operator, sockets, power, `capacity` (number of charging points) and `ref:EU:EVSE` | Daily (`PUN_CHECK_INTERVAL`). Same API and tag mapping as the All The Places spider, but charging points are grouped across the whole dataset: the spider groups per batch of 100 and drops the rest, so about 24k of 33k locations lose charging points there. |
+| [All The Places](https://www.alltheplaces.xyz/), spider `piattaforma_unica_nazionale_it` (fallback, used when the direct import has failed for `PUN_FALLBACK_HOURS`) | One feature per PUN location, with operator, sockets, power, capacity and access tags in OSM style | ATP runs **weekly** (starts on Saturday and is published a few days later). We check `runs/latest.json` every 6 h and download only this spider's GeoJSON. |
 | [openstreetmap.fr](https://download.openstreetmap.fr/) Italy extract | `amenity=charging_station` and `man_made=charge_point` (nodes, ways, relations) | Used once to bootstrap, and again every 30 days to correct any drift |
 | openstreetmap.fr **Italy minutely diffs** | Changes cropped to Italy | Every minute |
 | planet.openstreetmap.org **hour/day diffs** | Planet-wide changes, filtered to Italy | Only to catch up after long outages |
@@ -141,6 +142,7 @@ Useful commands:
 
 ```sh
 docker compose exec updater punviewer-updater conflate        # rebuild now
+docker compose exec updater punviewer-updater pun             # force a direct PUN import now
 docker compose exec updater punviewer-updater atp             # force re-import of the latest ATP run
 docker compose exec updater punviewer-updater osm-bootstrap   # full OSM re-import
 curl -s localhost:8080/v1/status | jq

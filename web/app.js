@@ -513,15 +513,15 @@
 
   // ---------------------------------------------------------------- popup stazione
   // ---------------------------------------------------------------- editor
-  // Tag proposti per OSM a partire dal PUN: niente indirizzo né metadati; il codice
-  // PUN va in ref:PUN, così il prossimo confronto lo abbina "per codice".
-  function proposedTags(ptags, ref) {
+  // Tag proposti per OSM a partire dal PUN: niente indirizzo né metadati. Gli
+  // identificativi dei punti di ricarica (ref:EU:EVSE) permettono al prossimo
+  // confronto di abbinare la stazione "per codice".
+  function proposedTags(ptags) {
     const out = { amenity: "charging_station" };
     for (const [k, v] of Object.entries(ptags || {})) {
       if (k.startsWith("addr:") || k.startsWith("@") || k === "ref" || v == null || v === "") continue;
       out[k] = String(v);
     }
-    if (ref) out["ref:PUN"] = ref;
     return out;
   }
   const CHANGESET = {
@@ -662,7 +662,6 @@
       const t = OSM_TYPE[osm.type];
       // Solo i tag che mancano su OSM: i valori in conflitto vanno controllati a mano.
       const missing = Object.fromEntries(Object.entries(diff).filter(([, d]) => d[2] === "missing").map(([k, d]) => [k, String(d[0])]));
-      if (pun && !otags["ref:PUN"]) missing["ref:PUN"] = pun.ref;
       const n = Object.keys(missing).length;
       links.push(`<a href="${osm.url}" target="_blank" rel="noopener">OSM ${t}/${osm.id}</a>`);
       const idUrl = `https://www.openstreetmap.org/edit?editor=id&${t}=${osm.id}#${idHash({})}`;
@@ -672,7 +671,7 @@
         ? `<button type="button" class="ed" data-open="${esc(idUrl)}" data-copy="${esc(tagText(missing))}" title="Apre iD e copia i tag mancanti, da incollare nella vista testo dei tag">iD: aggiungi ${n} tag mancanti</button>`
         : `<a class="ed" href="${esc(idUrl)}" target="_blank" rel="noopener">Modifica in iD</a>`);
     } else if (pun) {
-      const tags = proposedTags(pun.tags, pun.ref);
+      const tags = proposedTags(pun.tags);
 
       editors.push(`<button type="button" class="ed primary" data-josm="${attr({ lat, lon, addNode: josmTagParam(tags) })}">Aggiungi in JOSM con tutti i tag</button>`);
       editors.push(`<button type="button" class="ed" data-open="${esc(`https://www.openstreetmap.org/edit?editor=id#${idHash({ map: `20/${lat}/${lon}` })}`)}"
@@ -711,7 +710,7 @@
       statusEl.dataset.state = state;
       statusBtn.title = text;
       el.innerHTML = `<div class="state">${esc(text)}</div>
-        <div>Dati PUN (All The Places): ${esc(s.pun?.run_id ? fmtDate(s.pun.run_end || s.pun.run_start) : "non caricati")}</div>
+        <div>Dati PUN${s.pun?.source === "atp" ? " (via All The Places)" : ""}: ${esc(s.pun?.run_id ? fmtDate(s.pun.run_end || s.pun.run_start) : "non caricati")}</div>
         <div>Dati OSM aggiornati al: ${fmtDate(s.osm?.data_timestamp)}</div>
         <div>Confronto aggiornato ai dati OSM del: ${fmtDate(s.current_as_of || s.conflation?.built_at)}</div>
         <div>Ultimo ricalcolo: ${fmtDate(s.conflation?.built_at)}</div>

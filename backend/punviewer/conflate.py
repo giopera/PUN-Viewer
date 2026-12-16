@@ -39,6 +39,33 @@ from .config import Config
 log = logging.getLogger(__name__)
 
 REF_KEYS = ("ref:PUN", "ref:pun", "pun:ref", "ref:IT:PUN")
+EVSE_KEY = "ref:EU:EVSE"  # EU EVSE ids (IT*PLN*EE000470*1;...), one per charging point
+
+
+def evse_ids(value) -> set[str]:
+    """Normalised EVSE ids of a ref:EU:EVSE value (the '*' separators are optional)."""
+    if not value:
+        return set()
+    return {v.strip().upper().replace("*", "").replace("-", "") for v in str(value).split(";") if v.strip()}
+
+
+def evse_cores(value) -> set[str]:
+    """Charge point part of each id, without country, operator and EVSE suffix.
+
+    OSM often holds the station id rather than the EVSE ids, written with other
+    separators or an older operator code: IT-BEC-EE005658 and IT*PLN*EE005658*1
+    both give E005658 (the 'E' that marks an EVSE id is dropped).
+    """
+    out = set()
+    for v in str(value or "").split(";"):
+        parts = [p for p in re.split(r"[*\-\s]+", v.strip().upper()) if p]
+        if not parts:
+            continue
+        core = parts[2] if len(parts) >= 3 and len(parts[0]) == 2 and parts[0].isalpha() else parts[0]
+        if len(parts) == 2 and len(parts[0]) == 2 and parts[0].isalpha():
+            core = parts[1]
+        out.add(core[1:] if core.startswith("E") and len(core) > 1 else core)
+    return out
 
 # Legal-form noise in operator names.
 _LEGAL = re.compile(r"\b(s\.?\s?p\.?\s?a|s\.?\s?r\.?\s?l\.?\s?s?|s\.?\s?a\.?\s?s|s\.?\s?n\.?\s?c|gmbh|ag|ltd|limited|"
@@ -180,15 +207,21 @@ def compare_value(key: str, pv: str, ov: str) -> str:
             return "equiv" if abs(a - b) <= max(0.6, 0.1 * max(a, b)) else "conflict"
     if key == "opening_hours":
         return "equiv" if _norm_hours(pv) == _norm_hours(ov) else "conflict"
+    if key == EVSE_KEY:
+        a, b = evse_ids(pv), evse_ids(ov)
+        if a == b:
+            return "equiv"
+        # OSM may list only some charging points, or the station id instead of
+        # the EVSE ids: compatible as long as they name the same charge point.
+        return "equiv" if a & b or evse_cores(pv) & evse_cores(ov) else "conflict"
     if key == "capacity" or (key.startswith("socket:") and key.count(":") == 1):
         a, b = _num(pv), _num(ov)
         if a is not None and b is not None:
             if a == b:
                 return "equiv"
-            # The ATP scraper groups PUN connectors in batches, so a location
-            # can be split and its counts come out too low (84 % of PUN
-            # locations report capacity=1). A lower PUN count is therefore not
-            # evidence against OSM; only a higher one is a real conflict.
+            # PUN may not list every charging point of a site (and the old ATP
+            # export split locations, undercounting them), so a lower PUN count
+            # is not evidence against OSM; only a higher one is a real conflict.
             return "fewer" if a < b else "conflict"
     return "equiv" if pv.strip().lower() == ov.strip().lower() else "conflict"
 
@@ -220,7 +253,9 @@ def combine_tags(tag_sets: list[dict]) -> dict:
     out = dict(tag_sets[0])
     for k in {k for t in tag_sets for k in t}:
         vals = [t[k] for t in tag_sets if k in t]
-        if k == "capacity" or (k.startswith("socket:") and k.count(":") == 1):
+        if k == EVSE_KEY:
+            out[k] = ";".join(sorted({v.strip() for t in vals for v in str(t).split(";") if v.strip()}))
+        elif k == "capacity" or (k.startswith("socket:") and k.count(":") == 1):
             nums = [_num(v) for v in vals]
             if all(n is not None for n in nums):
                 out[k] = str(int(sum(nums)))
@@ -302,7 +337,8 @@ def run(cfg: Config, conn: psycopg.Connection) -> dict:
     for ref, ot, oid, d in pairs:
         ptags = pun[ref][2]
         _, kind, _, _, otags = osm[(ot, oid)]
-        is_ref = any(otags.get(k) == ref for k in REF_KEYS)
+        is_ref = any(otags.get(k) == ref for k in REF_KEYS) or bool(
+            evse_cores(ptags.get(EVSE_KEY)) & evse_cores(otags.get(EVSE_KEY)))
         op = operator_similarity(ptags, otags)
         so = socket_overlap(ptags, otags)
         c = Cand(ref, (ot, oid), float(d), op, so, is_ref, score_pair(float(d), op, so, is_ref, kind, cfg.match_radius_m))
@@ -370,7 +406,13 @@ def run(cfg: Config, conn: psycopg.Connection) -> dict:
         group.setdefault(c.osm, []).append(c.pun)
     for ref, c in shared.items():
         group.setdefault(c.osm, []).append(ref)
-    combined = {okey: combine_tags([pun[r][2] for r in refs]) for okey, refs in group.items() if len(refs) > 1}
+    # Only for the All The Places export, which splits PUN locations into
+    # partial entries: their counts must be added up. Locations read directly
+    # from PUN are complete and are compared one by one.
+    split_source = (db.get_state(conn, "atp") or {}).get("source", "atp") == "atp"
+    conn.commit()
+    combined = {okey: combine_tags([pun[r][2] for r in refs])
+                for okey, refs in group.items() if len(refs) > 1} if split_source else {}
 
     for mtype, c, others in rows:
         plon, plat, ptags = pun[c.pun]
