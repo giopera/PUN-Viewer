@@ -236,7 +236,9 @@
   }
 
   // ---------------------------------------------------------------- status + stats
-  const fmtDate = (s) => (s ? new Date(s).toLocaleString() : "unknown");
+  // Dates in Italian, Italian time, e.g. "16 dic 2026, 14:39".
+  const DATE_FMT = new Intl.DateTimeFormat("it-IT", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Rome" });
+  const fmtDate = (s) => (s ? DATE_FMT.format(new Date(s)) : "unknown");
   async function loadStatus() {
     const el = document.getElementById("status-details");
     try {
