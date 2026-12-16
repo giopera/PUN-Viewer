@@ -1,0 +1,242 @@
+/* PUN Viewer web panel. Plain JS + MapLibre, no build step. */
+(function () {
+  "use strict";
+
+  const cfg = window.PUN_VIEWER_CONFIG;
+  const params = new URLSearchParams(location.search);
+  const API = (params.get("api") || cfg.apiUrl).replace(/\/$/, "");
+
+  const TYPES = [
+    ["ref", "#065f46", "Same PUN reference on OSM"],
+    ["exact", "#16a34a", "Close, attributes agree"],
+    ["near", "#65a30d", "Close, OSM lacks details"],
+    ["probable", "#0891b2", "50–150 m, attributes agree"],
+    ["ambiguous", "#9333ea", "Several OSM candidates"],
+    ["conflict", "#ea580c", "Close, attributes disagree"],
+    ["pun_only", "#dc2626", "Missing from OSM"],
+    ["osm_only", "#64748b", "On OSM, not in PUN"],
+  ];
+  const COLOR = Object.fromEntries(TYPES.map(([t, c]) => [t, c]));
+  const LABEL = Object.fromEntries(TYPES.map(([t, , d]) => [t, d]));
+  const OSM_TYPE = { n: "node", w: "way", r: "relation" };
+
+  const saved = JSON.parse(localStorage.getItem("pv-types") || "null");
+  const enabled = new Set(saved || TYPES.map(([t]) => t));
+
+  // ---------------------------------------------------------------- filters
+  const filtersEl = document.getElementById("filters");
+  for (const [t, color, desc] of TYPES) {
+    const label = document.createElement("label");
+    label.innerHTML = `<input type="checkbox" ${enabled.has(t) ? "checked" : ""}>
+      <span class="swatch" style="background:${color}"></span><b>${t.replace("_", " ")}</b>
+      <span class="desc">${desc}</span>`;
+    label.querySelector("input").addEventListener("change", (e) => {
+      e.target.checked ? enabled.add(t) : enabled.delete(t);
+      localStorage.setItem("pv-types", JSON.stringify([...enabled]));
+      refresh();
+    });
+    filtersEl.appendChild(label);
+  }
+  let opTimer;
+  document.getElementById("operator").addEventListener("input", () => {
+    clearTimeout(opTimer);
+    opTimer = setTimeout(refresh, 400);
+  });
+  document.getElementById("dump").href = `${API}/v1/dumps/latest.osm.pbf`;
+
+  // ---------------------------------------------------------------- map
+  const map = new maplibregl.Map({
+    container: "map",
+    style: cfg.styleUrl,
+    center: cfg.center,
+    zoom: cfg.zoom,
+    hash: true,
+    attributionControl: { compact: true },
+  });
+  map.addControl(new maplibregl.NavigationControl(), "top-right");
+  map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: false }), "top-right");
+  map.addControl(new maplibregl.ScaleControl(), "bottom-right");
+
+  const empty = { type: "FeatureCollection", features: [] };
+  const colorExpr = ["match", ["get", "match_type"], ...TYPES.flatMap(([t, c]) => [t, c]), "#000"];
+
+  map.on("load", () => {
+    map.addSource("stations", { type: "geojson", data: empty });
+    map.addSource("links", { type: "geojson", data: empty });
+    map.addSource("osmpos", { type: "geojson", data: empty });
+    map.addSource("clusters", { type: "geojson", data: empty });
+
+    map.addLayer({ id: "links", type: "line", source: "links",
+      paint: { "line-color": colorExpr, "line-width": 2, "line-dasharray": [2, 1.5], "line-opacity": 0.8 } });
+    map.addLayer({ id: "osmpos", type: "circle", source: "osmpos",
+      paint: { "circle-radius": 4, "circle-color": "#fff", "circle-stroke-width": 2, "circle-stroke-color": colorExpr } });
+    map.addLayer({ id: "stations", type: "circle", source: "stations",
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 3.5, 14, 7],
+        "circle-color": colorExpr, "circle-stroke-width": 1.2, "circle-stroke-color": "#fff",
+      } });
+    map.addLayer({ id: "clusters", type: "circle", source: "clusters",
+      paint: {
+        "circle-radius": ["interpolate", ["linear"], ["get", "count"], 1, 8, 100, 16, 2000, 30],
+        "circle-color": ["case", [">", ["coalesce", ["get", "pun_only"], 0], ["*", 0.5, ["get", "count"]]], "#dc2626", "#2563eb"],
+        "circle-opacity": 0.75, "circle-stroke-width": 2, "circle-stroke-color": "#fff",
+      } });
+    map.addLayer({ id: "cluster-count", type: "symbol", source: "clusters",
+      layout: { "text-field": ["to-string", ["get", "count"]], "text-size": 11, "text-font": ["Noto Sans Bold"] },
+      paint: { "text-color": "#fff" } });
+
+    for (const layer of ["stations", "clusters"]) {
+      map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
+    }
+    map.on("click", "clusters", (e) => {
+      map.easeTo({ center: e.features[0].geometry.coordinates, zoom: map.getZoom() + 2 });
+    });
+    map.on("click", "stations", (e) => openPopup(e.features[0].properties.id, e.lngLat));
+    map.on("moveend", refresh);
+    refresh();
+  });
+
+  // ---------------------------------------------------------------- data
+  let ctrl, debounce;
+  function refresh() {
+    clearTimeout(debounce);
+    debounce = setTimeout(load, 250);
+  }
+
+  async function load() {
+    if (!map.getSource("stations")) return;
+    if (ctrl) ctrl.abort();
+    ctrl = new AbortController();
+    const b = map.getBounds();
+    const types = [...enabled];
+    if (!types.length) return setData(empty);
+    const q = new URLSearchParams({
+      bbox: [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()].map((x) => x.toFixed(5)).join(","),
+      types: types.join(","),
+      limit: "3000",
+    });
+    const op = document.getElementById("operator").value.trim();
+    if (op) q.set("operator", op);
+    const loading = document.getElementById("loading");
+    loading.hidden = false;
+    try {
+      const res = await fetch(`${API}/v1/stations?${q}`, { signal: ctrl.signal });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      setData(await res.json());
+    } catch (err) {
+      if (err.name !== "AbortError") console.error(err);
+    } finally {
+      loading.hidden = true;
+    }
+  }
+
+  function setData(fc) {
+    if (fc.clustered) {
+      const feats = fc.features.map((f) => ({
+        ...f, properties: { count: f.properties.count, ...f.properties.counts },
+      }));
+      map.getSource("clusters").setData({ type: "FeatureCollection", features: feats });
+      for (const s of ["stations", "links", "osmpos"]) map.getSource(s).setData(empty);
+      return;
+    }
+    map.getSource("clusters").setData(empty);
+    const links = [], osmpos = [];
+    for (const f of fc.features) {
+      const p = f.properties;
+      if (p.pun && p.osm) {
+        const a = [p.pun.lon, p.pun.lat], o = [p.osm.lon, p.osm.lat];
+        links.push({ type: "Feature", properties: { match_type: p.match_type },
+          geometry: { type: "LineString", coordinates: [a, o] } });
+        osmpos.push({ type: "Feature", properties: { match_type: p.match_type, id: p.id },
+          geometry: { type: "Point", coordinates: o } });
+      }
+    }
+    map.getSource("stations").setData(fc);
+    map.getSource("links").setData({ type: "FeatureCollection", features: links });
+    map.getSource("osmpos").setData({ type: "FeatureCollection", features: osmpos });
+  }
+
+  // ---------------------------------------------------------------- popup
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  function josmTags(tags) {
+    const keep = Object.entries(tags || {}).filter(([k]) => !k.startsWith("addr:") && !k.startsWith("@") && k !== "ref");
+    return [["amenity", "charging_station"], ...keep].map(([k, v]) => `${k}=${v}`).join("|");
+  }
+
+  async function openPopup(id, lngLat) {
+    const popup = new maplibregl.Popup({ maxWidth: "460px" }).setLngLat(lngLat).setHTML("Loading…").addTo(map);
+    let data;
+    try {
+      const res = await fetch(`${API}/v1/stations/${encodeURIComponent(id)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      data = (await res.json()).properties;
+    } catch (err) {
+      popup.setHTML(`Could not load details: ${esc(err.message)}`);
+      return;
+    }
+    const pun = data.pun, osm = data.osm, diff = data.diff || {};
+    const ptags = pun?.tags || {}, otags = osm?.tags || {};
+    const keys = [...new Set([...Object.keys(ptags), ...Object.keys(otags)])].sort();
+    const rows = keys.map((k) => `<tr><th>${esc(k)}</th><td>${esc(ptags[k])}</td>
+        <td class="${k in diff ? "diff" : ""}">${esc(otags[k])}</td></tr>`).join("");
+    const lat = (pun || osm).lat, lon = (pun || osm).lon;
+    const links = [];
+    if (osm) {
+      const t = OSM_TYPE[osm.type];
+      links.push(`<a href="${osm.url}" target="_blank" rel="noopener">OSM ${t}/${osm.id}</a>`);
+      links.push(`<a href="https://www.openstreetmap.org/edit?editor=id&${t}=${osm.id}" target="_blank" rel="noopener">Edit in iD</a>`);
+      links.push(`<a href="http://127.0.0.1:8111/load_object?objects=${osm.type}${osm.id}" target="josm">JOSM</a>`);
+    } else {
+      links.push(`<a href="https://www.openstreetmap.org/edit?editor=id#map=20/${lat}/${lon}" target="_blank" rel="noopener">Add in iD</a>`);
+      links.push(`<a href="http://127.0.0.1:8111/add_node?lon=${lon}&lat=${lat}&addtags=${encodeURIComponent(josmTags(ptags))}" target="josm">Add in JOSM</a>`);
+    }
+    const cands = (data.candidates || []).map((c) =>
+      `<li><a href="https://www.openstreetmap.org/${OSM_TYPE[c.osm_type]}/${c.osm_id}" target="_blank" rel="noopener">${OSM_TYPE[c.osm_type]}/${c.osm_id}</a>
+       · ${c.distance_m} m · score ${c.score}${c.taken ? " · matched to another PUN station" : ""}</li>`).join("");
+    popup.setHTML(`<div class="popup">
+      <h3>${esc(ptags.operator || otags.operator || otags.name || "Charging station")}</h3>
+      <span class="badge" style="background:${COLOR[data.match_type]}">${esc(data.match_type)}</span>
+      ${LABEL[data.match_type]}${data.distance_m != null ? ` · <b>${data.distance_m} m</b> apart` : ""}
+      ${pun ? `<div>${esc(ptags["addr:street_address"] || "")} ${esc(ptags["addr:city"] || "")} · PUN ref <code>${esc(pun.ref)}</code></div>` : ""}
+      <div class="links">${links.join("")}</div>
+      ${keys.length ? `<table><tr><th></th><th>PUN</th><th>OSM</th></tr>${rows}</table>` : ""}
+      ${cands ? `<div><b>Other OSM candidates</b><ul>${cands}</ul></div>` : ""}
+    </div>`);
+  }
+
+  // ---------------------------------------------------------------- side panel
+  const fmtDate = (s) => (s ? new Date(s).toLocaleString() : "unknown");
+  async function loadStatus() {
+    const el = document.getElementById("status");
+    try {
+      const s = await (await fetch(`${API}/v1/status`)).json();
+      el.innerHTML = `<b class="${s.ok ? "ok" : "bad"}">${s.ok ? "● Up to date" : "● Attention needed"}</b>
+        <div>PUN (All The Places run): ${esc(s.pun?.run_id || "not loaded")}</div>
+        <div>OSM data up to: ${fmtDate(s.osm?.data_timestamp)}</div>
+        <div>Last comparison: ${fmtDate(s.conflation?.built_at)}</div>
+        ${s.warnings?.length ? `<div class="bad">${esc(s.warnings.map((w) => w.message).join("; "))}</div>` : ""}`;
+    } catch (err) {
+      el.innerHTML = `<b class="bad">● API unreachable</b><div>${esc(API)}</div>`;
+    }
+  }
+
+  async function loadStats() {
+    try {
+      const s = await (await fetch(`${API}/v1/stats`)).json();
+      const total = Object.values(s.counts).reduce((a, b) => a + b, 0) || 1;
+      document.getElementById("stats").innerHTML = "<table>" + TYPES.map(([t, c]) => {
+        const n = s.counts[t] || 0;
+        return `<tr><td>${t.replace("_", " ")}</td><td class="n">${n.toLocaleString()}</td>
+          <td style="width:40%"><div class="bar" style="width:${(100 * n / total).toFixed(1)}%;background:${c}"></div></td></tr>`;
+      }).join("") + "</table>";
+    } catch (err) {
+      document.getElementById("stats").textContent = "Unavailable";
+    }
+  }
+
+  loadStatus();
+  loadStats();
+  setInterval(loadStatus, 5 * 60 * 1000);
+})();

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PUN Viewer · PUN vs OpenStreetMap charging stations</title>
+  <meta name="description" content="Compare Italy's national charging point registry (PUN) with OpenStreetMap.">
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <aside id="panel">
+    <header>
+      <h1>PUN Viewer</h1>
+      <p class="sub">Italy's national charging registry (PUN) compared with OpenStreetMap</p>
+    </header>
+    <section id="status" class="card">Loading status…</section>
+    <section class="card">
+      <h2>Match types</h2>
+      <div id="filters"></div>
+      <label class="op">Operator contains <input id="operator" type="search" placeholder="e.g. Enel"></label>
+    </section>
+    <section class="card" id="stats-card">
+      <h2>All of Italy</h2>
+      <div id="stats"></div>
+    </section>
+    <section class="card small">
+      <p>Lines join a PUN station to its matched OSM object. Click a point for details, links to OSM and editors.</p>
+      <p>Data: <a href="https://www.piattaformaunicanazionale.it/">PUN</a> via
+        <a href="https://www.alltheplaces.xyz/">All The Places</a>;
+        © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL).
+        <a id="dump" href="#">Download latest snapshot (.osm.pbf)</a> ·
+        <a href="https://github.com/giopera/PUN-Viewer">Source</a></p>
+    </section>
+  </aside>
+  <main id="map"></main>
+  <div id="loading" hidden>Loading…</div>
+  <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

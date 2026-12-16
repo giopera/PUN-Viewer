@@ -1,0 +1,68 @@
+# PUN Viewer API stack. Start with:  docker compose up -d
+# The API listens on 127.0.0.1:${API_PORT:-8080}; point your reverse proxy
+# (api.giope.re) at it.
+name: pun-viewer
+
+x-app: &app
+  image: ${IMAGE:-ghcr.io/giopera/pun-viewer:latest}
+  build: ./backend
+  restart: unless-stopped
+  env_file:
+    - path: .env
+      required: false
+  environment:
+    DATABASE_URL: postgresql://${POSTGRES_USER:-pun}:${POSTGRES_PASSWORD:-pun}@db:5432/${POSTGRES_DB:-pun}
+  volumes:
+    - appdata:/data
+  depends_on:
+    db:
+      condition: service_healthy
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  db:
+    image: postgis/postgis:16-3.5
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-pun}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pun}
+      POSTGRES_DB: ${POSTGRES_DB:-pun}
+    # Durability first: fsync, full_page_writes and synchronous_commit are
+    # PostgreSQL defaults and must stay on. The grace period lets it
+    # checkpoint cleanly on shutdown; a hard power cut is recovered from WAL.
+    command: >
+      postgres -c shared_buffers=256MB -c work_mem=32MB -c maintenance_work_mem=256MB
+               -c synchronous_commit=on -c fsync=on -c full_page_writes=on
+    stop_grace_period: 60s
+    shm_size: 256m
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "5" }
+
+  updater:
+    <<: *app
+    command: ["punviewer-updater", "loop"]
+    stop_grace_period: 30s
+
+  api:
+    <<: *app
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  pgdata:
+  appdata:
