@@ -173,3 +173,11 @@ DATABASE_URL=postgresql://pun:pun@localhost:5432/pun pytest backend/tests
   The API output and PBF snapshots contain OSM data, so they are ODbL too.
 - PUN data: Piattaforma Unica Nazionale (MASE / GSE), collected by
   [All The Places](https://github.com/alltheplaces/alltheplaces).
+
+## Basemap
+
+The map uses the official OpenStreetMap vector tiles (`vector.openstreetmap.org`,
+Shortbread schema) with the CC0 "colorful" style. The tiles are loaded from
+OSM directly, within the [vector tile usage policy](https://operations.osmfoundation.org/policies/vector/).
+The style, sprites and glyphs are copied into `web/basemap/`, because that
+server only allows cross-origin requests for them from openstreetmap.org.

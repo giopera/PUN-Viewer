@@ -118,6 +118,9 @@
     zoom: cfg.zoom,
     hash: true,
     attributionControl: { compact: true },
+    // Lo stile locale usa https://basemap.invalid/ per i propri sprite e font.
+    transformRequest: (url) => (url.startsWith("https://basemap.invalid/")
+      ? { url: new URL("basemap/" + url.slice(24), location.href).href } : undefined),
   });
   map.addControl(new maplibregl.NavigationControl(), "top-right");
   map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: false }), "top-right");
