@@ -131,16 +131,24 @@
   const linkColor = ["case", ["get", "alt"], AMB_COLOR, colorExpr];
 
   // Punta di freccia (verso destra, punta sul bordo destro), colorata con icon-color.
+  // Misure in px CSS a icon-size 1 (immagine a pixelRatio 2).
+  const ARROW = { w: 28, h: 20, notch: 8 }; // la linea termina nella rientranza posteriore
+  const ARROW_SIZE = [13, 0.8, 17, 1.25];   // icon-size: zoom 13 -> 0.8, zoom 17 -> 1.25
+  const ARROW_GAP = 8;                        // distanza della punta dal centro del nodo OSM
+  const arrowScale = (z) => {
+    const [z0, s0, z1, s1] = ARROW_SIZE, t = Math.max(0, Math.min(1, (z - z0) / (z1 - z0)));
+    return s0 + t * (s1 - s0);
+  };
   function arrowImage() {
-    const w = 44, h = 32, c = document.createElement("canvas");
+    const w = ARROW.w * 2, h = ARROW.h * 2, c = document.createElement("canvas");
     c.width = w; c.height = h;
     const g = c.getContext("2d");
     g.fillStyle = "#000";
     g.beginPath();
-    g.moveTo(w - 2, h / 2);
-    g.lineTo(4, 3);
-    g.lineTo(13, h / 2);
-    g.lineTo(4, h - 3);
+    g.moveTo(w - 1, h / 2);
+    g.lineTo(1, 1);
+    g.lineTo(ARROW.notch * 2, h / 2);
+    g.lineTo(1, h - 1);
     g.closePath();
     g.fill();
     return g.getImageData(0, 0, w, h);
@@ -153,11 +161,11 @@
     // Linea continua PUN → OSM con la punta di freccia sull'oggetto OSM.
     map.addLayer({ id: "links", type: "line", source: "links",
       layout: { "line-cap": "round" },
-      paint: { "line-color": linkColor, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.5, 17, 3], "line-opacity": 0.9 } });
+      paint: { "line-color": linkColor, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.5, 17, 3.5] } });
     map.addLayer({ id: "arrows", type: "symbol", source: "arrows", minzoom: 13,
       layout: { "icon-image": "arrow", "icon-anchor": "right", "icon-rotate": ["get", "rot"],
                 "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true,
-                "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.7, 17, 1.1],
+                "icon-size": ["interpolate", ["linear"], ["zoom"], ...ARROW_SIZE],
                 "icon-offset": ["get", "off"] },
       paint: { "icon-color": linkColor } });
     // Nodo OSM di arrivo: cerchio bianco bordato del colore dell'abbinamento.
@@ -293,13 +301,20 @@
 
   function addLink(out, id, mtype, from, to, alt) {
     const props = { id, match_type: mtype, alt };
-    out.links.push({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: [from, to] } });
     out.osmpos.push({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: to } });
-    // La punta si ferma sul bordo del cerchio OSM; niente freccia se i due punti quasi coincidono.
+    // La punta tocca il bordo del nodo OSM e la linea finisce dentro la punta, così
+    // linea e freccia formano un'unica forma. Se i punti quasi coincidono, niente freccia.
     const pa = map.project(from), pb = map.project(to);
-    if (Math.hypot(pa.x - pb.x, pa.y - pb.y) < 16) return;
-    out.arrows.push({ type: "Feature", properties: { ...props, rot: bearing(from, to) - 90, off: [-7, 0] },
-      geometry: { type: "Point", coordinates: to } });
+    const len = Math.hypot(pb.x - pa.x, pb.y - pa.y), s = arrowScale(map.getZoom());
+    const tip = ARROW_GAP * s, back = tip + (ARROW.w - ARROW.notch) * s - 1;
+    let end = to;
+    if (len > tip + ARROW.w * s + 6) {
+      const k = (len - back) / len;
+      end = map.unproject([pa.x + (pb.x - pa.x) * k, pa.y + (pb.y - pa.y) * k]).toArray();
+      out.arrows.push({ type: "Feature", properties: { ...props, rot: bearing(from, to) - 90, off: [-ARROW_GAP, 0] },
+        geometry: { type: "Point", coordinates: to } });
+    }
+    out.links.push({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: [from, end] } });
   }
 
   function render() {
