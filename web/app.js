@@ -94,7 +94,7 @@
   }
   legendGroup("Abbinamento", "m:", MATCH, (t, c) => `<span class="swatch" style="background:${c}"></span>`);
   legendGroup("Tag", "t:", TAGS, (t, c) =>
-    `<span class="swatch ring${t === "none" ? " none" : ""}" style="border-color:${t === "ok" ? "#94a3b8" : c}"></span>`);
+    `<span class="swatch ring${t === "none" ? " none" : ""}" style="border-color:${t === "ok" ? "#4ade80" : c}"></span>`);
   legendGroup("Candidati", "a:", AMB, (t, c) => `<span class="swatch ${t === "1" ? "halo" : "plain"}"></span>`);
 
   // ---------------------------------------------------------------- stato
@@ -331,7 +331,7 @@
   }
 
   const MIN_SPACING = 110; // distanza minima in px tra i centri di due aggregati
-  const pieRadius = (total) => Math.round(17 + 6 * Math.log10(total + 1));
+  const pieRadius = (total) => Math.round(21 + 7 * Math.log10(total + 1));
 
   // Unisce gli aggregati che sullo schermo si sovrapporrebbero, così la mappa
   // resta leggibile a qualsiasi zoom (anche tra tile diverse).
@@ -381,7 +381,7 @@
         `${Object.entries(c.tags).map(([t, n]) => t + n).join(",")}|${c.amb}`;
       keep.add(sig);
       if (markers.has(sig)) continue;
-      const el = pieElement(counts, total);
+      const el = pieElement(counts, c.tags, c.amb, total);
       el.addEventListener("click", (e) => {
         e.stopPropagation();
         hoverPopup?.remove();
@@ -400,28 +400,40 @@
     }
   }
 
-  // Grafico a torta (ad anello) con il totale al centro.
-  function pieElement(counts, total) {
-    const r = pieRadius(total); // raggio in px
-    const inner = r * 0.58;
-    let angle = -Math.PI / 2, paths = "";
-    for (const [t, n] of counts) {
+  // Grafico ad anelli concentrici con il totale al centro:
+  //  esterno = abbinamento, centrale = stato dei tag, interno = stazioni ambigue.
+  const PIE_TAG_COLOR = { ok: "#4ade80", missing: TAG_COLOR.missing, conflict: TAG_COLOR.conflict, none: "#e2e8f0" };
+  function ring(r, outer, inner, parts, total) {
+    let angle = -Math.PI / 2, out = "";
+    const p = (rad, a) => `${(r + rad * Math.cos(a)).toFixed(2)} ${(r + rad * Math.sin(a)).toFixed(2)}`;
+    for (const [color, n] of parts) {
       const frac = n / total;
+      if (frac <= 0) continue;
       if (frac >= 0.9999) {
-        paths += `<circle cx="${r}" cy="${r}" r="${(r + inner) / 2}" fill="none" stroke="${COLOR[t]}" stroke-width="${r - inner}"/>`;
+        out += `<circle cx="${r}" cy="${r}" r="${(outer + inner) / 2}" fill="none" stroke="${color}" stroke-width="${outer - inner}"/>`;
         break;
       }
       const a1 = angle + frac * 2 * Math.PI, large = frac > 0.5 ? 1 : 0;
-      const p = (rad, a) => `${r + rad * Math.cos(a)} ${r + rad * Math.sin(a)}`;
-      paths += `<path d="M ${p(r, angle)} A ${r} ${r} 0 ${large} 1 ${p(r, a1)} L ${p(inner, a1)} A ${inner} ${inner} 0 ${large} 0 ${p(inner, angle)} Z" fill="${COLOR[t]}"/>`;
+      out += `<path d="M ${p(outer, angle)} A ${outer} ${outer} 0 ${large} 1 ${p(outer, a1)} L ${p(inner, a1)} A ${inner} ${inner} 0 ${large} 0 ${p(inner, angle)} Z" fill="${color}"/>`;
       angle = a1;
     }
+    return out;
+  }
+
+  function pieElement(counts, tags, amb, total) {
+    const r = pieRadius(total); // raggio in px
+    const r1 = r * 0.74, r2 = r * 0.56, r3 = r * 0.47; // limiti degli anelli
+    const tagParts = TAGS.map(([t]) => [PIE_TAG_COLOR[t], tags[t] || 0]);
+    const paths = ring(r, r, r1 + 1, counts.map(([t, n]) => [COLOR[t], n]), total)
+      + ring(r, r1, r2 + 1, tagParts, total)
+      + `<circle cx="${r}" cy="${r}" r="${(r2 + r3) / 2}" fill="none" stroke="#f1f5f9" stroke-width="${r2 - r3}"/>`
+      + ring(r, r2, r3, [[AMB_COLOR, amb]], total);
     const size = r * 2;
     const el = document.createElement("div");
     el.className = "pie";
-    el.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">${paths}
-      <circle cx="${r}" cy="${r}" r="${inner}" fill="#fff"/>
-      <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" font-size="${Math.max(11, Math.round(inner * 0.62))}">${NUM.format(total)}</text></svg>`;
+    el.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+      <circle cx="${r}" cy="${r}" r="${r}" fill="#fff"/>${paths}
+      <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" font-size="${Math.max(10, Math.round(r3 * 0.68))}">${NUM.format(total)}</text></svg>`;
     return el;
   }
 
@@ -429,8 +441,8 @@
     const row = (sw, name, n) => `<tr><td>${sw}${name}</td><td class="n">${PCT.format(n / total)}</td><td class="n">${NUM.format(n)}</td></tr>`;
     const m = counts.slice().sort((a, b) => b[1] - a[1])
       .map(([t, n]) => row(`<span class="sw" style="background:${COLOR[t]}"></span>`, NAME[t], n)).join("");
-    const t = TAGS.filter(([k]) => tags[k] && k !== "none")
-      .map(([k, c]) => row(`<span class="sw ring" style="border-color:${k === "ok" ? "#94a3b8" : c}"></span>`, NAME[k], tags[k])).join("");
+    const t = TAGS.filter(([k]) => tags[k])
+      .map(([k]) => row(`<span class="sw ring" style="border-color:${PIE_TAG_COLOR[k]}"></span>`, NAME[k], tags[k])).join("");
     const a = amb ? row(`<span class="sw halo"></span>`, "Ambiguo", amb) : "";
     return `<div class="pie-details"><b>${NUM.format(total)} stazioni</b><table>${m}
       ${t || a ? `<tr class="sep"><td colspan="3"></td></tr>${t}${a}` : ""}</table>
