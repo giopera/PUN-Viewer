@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PUN Viewer · Colonnine PUN e OpenStreetMap a confronto</title>
+  <title>CSCS · Charging Stations Completeness Status</title>
   <meta name="description" content="Confronto tra la Piattaforma Unica Nazionale (PUN) dei punti di ricarica e OpenStreetMap.">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
@@ -14,10 +14,11 @@
   <!-- Stato: un pallino che si espande nella scheda informativa. -->
   <section id="status" class="status" data-state="loading">
     <button id="status-toggle" class="status-toggle" aria-expanded="false" aria-controls="status-body" title="Stato dei dati">
-      <span class="dot"></span><span class="status-label">PUN Viewer</span>
+      <span class="dot"></span><span class="status-label">CSCS</span>
     </button>
     <div id="status-body" class="status-body" hidden>
-      <h1>PUN Viewer</h1>
+      <h1>CSCS</h1>
+      <p class="sub full-name">Charging Stations Completeness Status</p>
       <p class="sub">I punti di ricarica della Piattaforma Unica Nazionale (PUN) confrontati con OpenStreetMap.</p>
       <div id="status-details" class="details">Caricamento…</div>
       <p class="small">Dati: <a href="https://www.piattaformaunicanazionale.it/">PUN</a> tramite

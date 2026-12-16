@@ -112,3 +112,4 @@ a { color: #2563eb; }
 .maptiler-logo { position: absolute; left: 10px; bottom: 8px; z-index: 2; line-height: 0; }
 .maptiler-logo img { height: 22px; width: auto; }
 .has-maptiler .legend { bottom: 40px; max-height: calc(100vh - 90px); }
+.sub.full-name { margin: 0; font-weight: 600; color: var(--fg); }

@@ -1,4 +1,4 @@
-/* PUN Viewer: pannello web. Plain JS + MapLibre, nessun passaggio di build. */
+/* CSCS (Charging Stations Completeness Status): pannello web. Plain JS + MapLibre, nessun passaggio di build. */
 (function () {
   "use strict";
 
