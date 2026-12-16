@@ -234,28 +234,63 @@
     renderClusters(clusters);
   }
 
+  const MIN_SPACING = 110; // distanza minima in px tra i centri di due aggregati
+  const pieRadius = (total) => Math.round(17 + 6 * Math.log10(total + 1));
+
+  // Unisce gli aggregati che sullo schermo si sovrapporrebbero, così la mappa
+  // resta leggibile a qualsiasi zoom (anche tra tile diverse).
+  function mergeOnScreen(clusters) {
+    const items = [];
+    for (const [, f] of clusters) {
+      const counts = {};
+      let total = 0;
+      for (const [t] of TYPES) {
+        const n = enabled.has(t) ? f.properties.counts[t] || 0 : 0;
+        if (n) { counts[t] = n; total += n; }
+      }
+      if (!total) continue;
+      const [lon, lat] = f.geometry.coordinates;
+      const pt = map.project([lon, lat]);
+      items.push({ lon, lat, x: pt.x, y: pt.y, counts, total });
+    }
+    items.sort((a, b) => b.total - a.total);
+    const kept = [];
+    for (const it of items) {
+      const host = kept.find((k) => Math.hypot(k.x - it.x, k.y - it.y) <
+        Math.max(MIN_SPACING, pieRadius(k.total) + pieRadius(it.total) + 12));
+      if (!host) { kept.push(it); continue; }
+      const w = host.total + it.total;
+      host.lon = (host.lon * host.total + it.lon * it.total) / w;
+      host.lat = (host.lat * host.total + it.lat * it.total) / w;
+      host.x = (host.x * host.total + it.x * it.total) / w;
+      host.y = (host.y * host.total + it.y * it.total) / w;
+      for (const [t, n] of Object.entries(it.counts)) host.counts[t] = (host.counts[t] || 0) + n;
+      host.total = w;
+    }
+    return kept;
+  }
+
   function renderClusters(clusters) {
     const keep = new Set();
-    for (const [key, f] of clusters) {
-      const counts = TYPES.map(([t]) => [t, enabled.has(t) ? f.properties.counts[t] || 0 : 0]).filter(([, n]) => n > 0);
-      const total = counts.reduce((a, [, n]) => a + n, 0);
-      if (!total) continue;
-      const sig = `${key}|${counts.map(([t, n]) => t + n).join(",")}`;
+    for (const c of mergeOnScreen(clusters)) {
+      const counts = TYPES.map(([t]) => [t, c.counts[t] || 0]).filter(([, n]) => n > 0);
+      const total = c.total, center = [c.lon, c.lat];
+      const sig = `${c.lon.toFixed(5)},${c.lat.toFixed(5)}|${counts.map(([t, n]) => t + n).join(",")}`;
       keep.add(sig);
       if (markers.has(sig)) continue;
       const el = pieElement(counts, total);
       el.addEventListener("click", (e) => {
         e.stopPropagation();
         hoverPopup?.remove();
-        map.easeTo({ center: f.geometry.coordinates, zoom: Math.min(map.getZoom() + 2, 16) });
+        map.easeTo({ center, zoom: Math.min(map.getZoom() + 2, 16) });
       });
       el.addEventListener("mouseenter", () => {
         hoverPopup?.remove();
         hoverPopup = new maplibregl.Popup({ closeButton: false, offset: el.offsetWidth / 2 + 4, className: "pie-popup" })
-          .setLngLat(f.geometry.coordinates).setHTML(pieDetails(counts, total)).addTo(map);
+          .setLngLat(center).setHTML(pieDetails(counts, total)).addTo(map);
       });
       el.addEventListener("mouseleave", () => { hoverPopup?.remove(); hoverPopup = null; });
-      markers.set(sig, new maplibregl.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(map));
+      markers.set(sig, new maplibregl.Marker({ element: el }).setLngLat(center).addTo(map));
     }
     for (const [sig, m] of markers) {
       if (!keep.has(sig)) { m.remove(); markers.delete(sig); }
@@ -264,7 +299,7 @@
 
   // Grafico a torta (ad anello) con il totale al centro.
   function pieElement(counts, total) {
-    const r = Math.round(17 + 6 * Math.log10(total + 1)); // raggio in px
+    const r = pieRadius(total); // raggio in px
     const inner = r * 0.58;
     let angle = -Math.PI / 2, paths = "";
     for (const [t, n] of counts) {
