@@ -6,53 +6,96 @@
   const params = new URLSearchParams(location.search);
   const API = (params.get("api") || cfg.apiUrl).replace(/\/$/, "");
 
-  // [tipo API, colore, etichetta, descrizione]
-  const TYPES = [
-    ["ref", "#065f46", "Riferimento", "Lo stesso codice PUN è presente su OSM"],
-    ["exact", "#16a34a", "Esatto", "Entro 50 m, attributi coerenti"],
-    ["near", "#65a30d", "Vicino", "Entro 50 m, OSM senza dettagli da confrontare"],
-    ["probable", "#0891b2", "Probabile", "Tra 50 e 150 m, attributi coerenti"],
-    ["ambiguous", "#9333ea", "Ambiguo", "Più oggetti OSM candidati"],
-    ["shared", "#0d9488", "Condiviso", "Stessa stazione OSM di un'altra voce PUN"],
-    ["conflict", "#ea580c", "Conflitto", "Entro 50 m, ma l'operatore è diverso"],
+  // Ogni stazione ha più categorie indipendenti:
+  //  - abbinamento: come è stata trovata la corrispondenza su OSM (colore del punto);
+  //  - tag: se i tag OSM sono coerenti con il PUN (anello attorno al punto);
+  //  - candidati: se c'erano altri oggetti OSM altrettanto plausibili (alone viola).
+  // [chiave, colore, etichetta, descrizione]
+  const MATCH = [
+    ["ref", "#065f46", "Trovato Per Codice", "Lo stesso codice PUN è presente su OSM (ref)"],
+    ["near", "#16a34a", "Trovato Vicino", "Oggetto OSM entro 50 m"],
+    ["probable", "#0891b2", "Trovato Probabile", "Tra 50 e 150 m, operatore o prese coerenti"],
+    ["shared", "#2563eb", "Condiviso", "Stesso oggetto OSM di un'altra voce PUN (sito con più colonnine)"],
     ["pun_only", "#dc2626", "Solo PUN", "Assente su OpenStreetMap"],
     ["osm_only", "#64748b", "Solo OSM", "Su OpenStreetMap, assente nel PUN"],
   ];
-  const COLOR = Object.fromEntries(TYPES.map(([t, c]) => [t, c]));
-  const NAME = Object.fromEntries(TYPES.map(([t, , n]) => [t, n]));
-  const DESC = Object.fromEntries(TYPES.map(([t, , , d]) => [t, d]));
+  const TAGS = [
+    ["ok", "#ffffff", "Tag Coerenti", "Nessuna differenza, o solo valori equivalenti"],
+    ["missing", "#f59e0b", "Tag Mancanti Su OSM", "OSM non ha alcuni tag presenti nel PUN"],
+    ["conflict", "#e11d48", "Tag In Conflitto", "Valori diversi: operatore, prese, potenza, capacità, orari o pagamento"],
+    ["none", "#cbd5e1", "Senza Confronto", "Solo PUN o solo OSM: niente da confrontare"],
+  ];
+  const AMB = [
+    ["1", "#7c3aed", "Ambiguo", "Altri oggetti OSM vicini sono candidati altrettanto plausibili"],
+    ["0", "#94a3b8", "Univoco", "Un solo candidato plausibile"],
+  ];
+  const AMB_COLOR = "#7c3aed";
+  const COLOR = Object.fromEntries(MATCH.map(([t, c]) => [t, c]));
+  const NAME = Object.fromEntries([...MATCH, ...TAGS].map(([t, , n]) => [t, n]));
+  const DESC = Object.fromEntries([...MATCH, ...TAGS].map(([t, , , d]) => [t, d]));
+  const TAG_COLOR = Object.fromEntries(TAGS.map(([t, c]) => [t, c]));
   const OSM_TYPE = { n: "node", w: "way", r: "relation" };
   const NUM = new Intl.NumberFormat("it-IT");
   const PCT = new Intl.NumberFormat("it-IT", { style: "percent", maximumFractionDigits: 1 });
   const DATE_FMT = new Intl.DateTimeFormat("it-IT", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Rome" });
 
-  const saved = JSON.parse(localStorage.getItem("pv-types") || "null");
-  const enabled = new Set(saved || TYPES.map(([t]) => t));
+  // Filtri: chiavi "m:<abbinamento>", "t:<tag>", "a:<0|1>". Una stazione è visibile
+  // se tutte le sue categorie sono attive.
+  const ALL_KEYS = [...MATCH.map(([t]) => "m:" + t), ...TAGS.map(([t]) => "t:" + t), ...AMB.map(([t]) => "a:" + t)];
+  const saved = JSON.parse(localStorage.getItem("pv-filters") || "null");
+  const enabled = new Set((saved || ALL_KEYS).filter((k) => ALL_KEYS.includes(k)));
+  const passes = (m, t, a) => enabled.has("m:" + m) && enabled.has("t:" + (t || "none")) && enabled.has("a:" + (a ? 1 : 0));
+
+  // Compatibilità con la versione precedente dell'API (categorie uniche).
+  const OLD = { exact: ["near", ""], conflict: ["near", "conflict"], ambiguous: ["near", "", 1] };
+  function normProps(p) {
+    if (p.match_type in OLD) {
+      const [m, t, a] = OLD[p.match_type];
+      p.match_type = m; p.tag_status = p.tag_status ?? (t || null); p.ambiguous = p.ambiguous ?? !!a;
+    }
+    if (p.tag_status === undefined) p.tag_status = null;
+    return p;
+  }
+  function parseCombo(key) {
+    let [m, t = "", a = "0"] = key.split("|");
+    if (m in OLD) { const o = OLD[m]; m = o[0]; t = t || o[1]; a = o[2] ? "1" : a; }
+    return [m, t || null, a === "1"];
+  }
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // ---------------------------------------------------------------- legenda
-  // Clic sul nome: mostra/nasconde la categoria (pallino sbiadito se nascosta).
+  // Clic sul nome: mostra/nasconde la categoria (simbolo sbiadito se nascosta).
   // Al passaggio del mouse: descrizione e totale in Italia.
   const legendEl = document.getElementById("legend");
   const legendItems = {};
-  for (const [t, color, name, desc] of TYPES) {
-    const btn = document.createElement("button");
-    btn.className = "lg-item";
-    btn.type = "button";
-    btn.setAttribute("aria-pressed", String(enabled.has(t)));
-    btn.title = desc;
-    btn.innerHTML = `<span class="swatch" style="background:${color}"></span>
-      <span class="name">${name}</span><span class="tip">${desc}<span class="count"></span></span>`;
-    btn.addEventListener("click", () => {
-      enabled.has(t) ? enabled.delete(t) : enabled.add(t);
-      btn.setAttribute("aria-pressed", String(enabled.has(t)));
-      localStorage.setItem("pv-types", JSON.stringify([...enabled]));
-      render(); // i filtri lavorano sui dati già scaricati: nessuna nuova richiesta
-    });
-    legendItems[t] = btn;
-    legendEl.appendChild(btn);
+  function legendGroup(title, prefix, items, swatch) {
+    const h = document.createElement("div");
+    h.className = "lg-title";
+    h.textContent = title;
+    legendEl.appendChild(h);
+    for (const [t, color, name, desc] of items) {
+      const key = prefix + t;
+      const btn = document.createElement("button");
+      btn.className = "lg-item";
+      btn.type = "button";
+      btn.setAttribute("aria-pressed", String(enabled.has(key)));
+      btn.title = desc;
+      btn.innerHTML = `${swatch(t, color)}<span class="name">${name}</span><span class="tip">${desc}<span class="count"></span></span>`;
+      btn.addEventListener("click", () => {
+        enabled.has(key) ? enabled.delete(key) : enabled.add(key);
+        btn.setAttribute("aria-pressed", String(enabled.has(key)));
+        localStorage.setItem("pv-filters", JSON.stringify([...enabled]));
+        render(); // i filtri lavorano sui dati già scaricati: nessuna nuova richiesta
+      });
+      legendItems[key] = btn;
+      legendEl.appendChild(btn);
+    }
   }
+  legendGroup("Abbinamento", "m:", MATCH, (t, c) => `<span class="swatch" style="background:${c}"></span>`);
+  legendGroup("Tag", "t:", TAGS, (t, c) =>
+    `<span class="swatch ring${t === "none" ? " none" : ""}" style="border-color:${t === "ok" ? "#94a3b8" : c}"></span>`);
+  legendGroup("Candidati", "a:", AMB, (t, c) => `<span class="swatch ${t === "1" ? "halo" : "plain"}"></span>`);
 
   // ---------------------------------------------------------------- stato
   const statusEl = document.getElementById("status");
@@ -81,27 +124,65 @@
   map.addControl(new maplibregl.ScaleControl(), "bottom-right");
 
   const empty = { type: "FeatureCollection", features: [] };
-  const colorExpr = ["match", ["get", "match_type"], ...TYPES.flatMap(([t, c]) => [t, c]), "#000"];
+  const colorExpr = ["match", ["get", "match_type"], ...MATCH.flatMap(([t, c]) => [t, c]), "#000"];
+  const linkColor = ["case", ["get", "alt"], AMB_COLOR, colorExpr];
+
+  // Punta di freccia (verso destra, punta sul bordo destro), colorata con icon-color.
+  function arrowImage() {
+    const w = 44, h = 32, c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const g = c.getContext("2d");
+    g.fillStyle = "#000";
+    g.beginPath();
+    g.moveTo(w - 2, h / 2);
+    g.lineTo(4, 3);
+    g.lineTo(13, h / 2);
+    g.lineTo(4, h - 3);
+    g.closePath();
+    g.fill();
+    return g.getImageData(0, 0, w, h);
+  }
 
   map.on("load", () => {
-    map.addSource("stations", { type: "geojson", data: empty });
-    map.addSource("links", { type: "geojson", data: empty });
-    map.addSource("osmpos", { type: "geojson", data: empty });
+    map.addImage("arrow", arrowImage(), { sdf: true, pixelRatio: 2 });
+    for (const id of ["stations", "links", "arrows", "osmpos"]) map.addSource(id, { type: "geojson", data: empty });
 
+    // Linea continua PUN → OSM con la punta di freccia sull'oggetto OSM.
     map.addLayer({ id: "links", type: "line", source: "links",
-      paint: { "line-color": colorExpr, "line-width": 2, "line-dasharray": [2, 1.5], "line-opacity": 0.8 } });
+      layout: { "line-cap": "round" },
+      paint: { "line-color": linkColor, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.5, 17, 3], "line-opacity": 0.9 } });
+    map.addLayer({ id: "arrows", type: "symbol", source: "arrows", minzoom: 13,
+      layout: { "icon-image": "arrow", "icon-anchor": "right", "icon-rotate": ["get", "rot"],
+                "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true,
+                "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.7, 17, 1.1],
+                "icon-offset": ["get", "off"] },
+      paint: { "icon-color": linkColor } });
+    // Nodo OSM di arrivo: cerchio bianco bordato del colore dell'abbinamento.
     map.addLayer({ id: "osmpos", type: "circle", source: "osmpos",
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 16, 6],
-               "circle-color": "#fff", "circle-stroke-width": 2, "circle-stroke-color": colorExpr } });
+               "circle-color": "#fff", "circle-stroke-width": 2.5, "circle-stroke-color": linkColor } });
+    // Alone viola per le stazioni ambigue.
+    map.addLayer({ id: "halo", type: "circle", source: "stations", filter: ["==", ["get", "ambiguous"], true],
+      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 9, 13, 12, 17, 16],
+               "circle-color": "rgba(124,58,237,0.12)", "circle-stroke-width": 2, "circle-stroke-color": AMB_COLOR } });
+    // Stazione (posizione PUN, o OSM per "Solo OSM"): colore = abbinamento, anello = stato dei tag.
     map.addLayer({ id: "stations", type: "circle", source: "stations",
       paint: {
         "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 5, 13, 7, 17, 10],
-        "circle-color": colorExpr, "circle-stroke-width": 1.5, "circle-stroke-color": "#fff",
+        "circle-color": colorExpr,
+        "circle-stroke-width": ["match", ["get", "tag_status"], ["missing", "conflict"], 3, 1.5],
+        "circle-stroke-color": ["match", ["get", "tag_status"], "missing", TAG_COLOR.missing, "conflict", TAG_COLOR.conflict, "#fff"],
       } });
 
-    map.on("mouseenter", "stations", () => (map.getCanvas().style.cursor = "pointer"));
-    map.on("mouseleave", "stations", () => (map.getCanvas().style.cursor = ""));
-    map.on("click", "stations", (e) => openPopup(e.features[0].properties.id, e.lngLat));
+    for (const layer of ["stations", "osmpos"]) {
+      map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
+      map.on("mouseleave", layer, () => (map.getCanvas().style.cursor = ""));
+    }
+    // Il nodo OSM apre lo stesso popup della stazione PUN collegata.
+    map.on("click", (e) => {
+      const f = map.queryRenderedFeatures(e.point, { layers: ["stations", "osmpos"] })[0];
+      if (f) openPopup(f.properties.id, e.lngLat);
+    });
     map.on("moveend", update);
     update();
   });
@@ -168,6 +249,7 @@
       const fc = await res.json();
       if (generation !== null && fc.generation !== generation) cache.clear(); // nuovi dati sul server
       generation = fc.generation;
+      if (!fc.clustered) fc.features.forEach((f) => normProps(f.properties));
       remember(key, { clustered: !!fc.clustered, features: fc.features });
     } catch (err) {
       console.error(key, err);
@@ -200,10 +282,27 @@
   const markers = new Map(); // chiave aggregato -> marker HTML
   let hoverPopup = null;
 
+  // Direzione (gradi da nord, in senso orario) da a verso b, in proiezione mercatore.
+  function bearing(a, b) {
+    const pa = maplibregl.MercatorCoordinate.fromLngLat(a), pb = maplibregl.MercatorCoordinate.fromLngLat(b);
+    return (Math.atan2(pb.x - pa.x, -(pb.y - pa.y)) * 180) / Math.PI;
+  }
+
+  function addLink(out, id, mtype, from, to, alt) {
+    const props = { id, match_type: mtype, alt };
+    out.links.push({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: [from, to] } });
+    out.osmpos.push({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: to } });
+    // La punta si ferma sul bordo del cerchio OSM; niente freccia se i due punti quasi coincidono.
+    const pa = map.project(from), pb = map.project(to);
+    if (Math.hypot(pa.x - pb.x, pa.y - pb.y) < 16) return;
+    out.arrows.push({ type: "Feature", properties: { ...props, rot: bearing(from, to) - 90, off: [-7, 0] },
+      geometry: { type: "Point", coordinates: to } });
+  }
+
   function render() {
     if (!map.getSource("stations")) return;
     const seen = new Set();
-    const points = [], links = [], osmpos = [];
+    const points = [], out = { links: [], arrows: [], osmpos: [] };
     const clusters = [];
     const used = new Set();
     for (const [z, x, y] of visibleTiles()) {
@@ -216,21 +315,18 @@
       }
       for (const f of t.features) {
         const p = f.properties;
-        if (seen.has(p.id) || !enabled.has(p.match_type)) continue;
+        if (seen.has(p.id) || !passes(p.match_type, p.tag_status, p.ambiguous)) continue;
         seen.add(p.id);
         points.push(f);
-        if (p.pun && p.osm) {
-          const a = [p.pun.lon, p.pun.lat], o = [p.osm.lon, p.osm.lat];
-          links.push({ type: "Feature", properties: { match_type: p.match_type },
-            geometry: { type: "LineString", coordinates: [a, o] } });
-          osmpos.push({ type: "Feature", properties: { match_type: p.match_type },
-            geometry: { type: "Point", coordinates: o } });
-        }
+        if (!p.pun) continue;
+        const from = [p.pun.lon, p.pun.lat];
+        if (p.osm) addLink(out, p.id, p.match_type, from, [p.osm.lon, p.osm.lat], false);
+        // Stazione ambigua: una freccia verso ogni altro candidato OSM.
+        if (p.ambiguous) for (const c of p.candidates || []) addLink(out, p.id, p.match_type, from, [c.lon, c.lat], true);
       }
     }
     map.getSource("stations").setData({ type: "FeatureCollection", features: points });
-    map.getSource("links").setData({ type: "FeatureCollection", features: links });
-    map.getSource("osmpos").setData({ type: "FeatureCollection", features: osmpos });
+    for (const k of ["links", "arrows", "osmpos"]) map.getSource(k).setData({ type: "FeatureCollection", features: out[k] });
     renderClusters(clusters);
   }
 
@@ -242,16 +338,20 @@
   function mergeOnScreen(clusters) {
     const items = [];
     for (const [, f] of clusters) {
-      const counts = {};
-      let total = 0;
-      for (const [t] of TYPES) {
-        const n = enabled.has(t) ? f.properties.counts[t] || 0 : 0;
-        if (n) { counts[t] = n; total += n; }
+      const counts = {}, tags = {};
+      let total = 0, amb = 0;
+      for (const [key, n] of Object.entries(f.properties.counts)) {
+        const [m, t, a] = parseCombo(key);
+        if (!n || !passes(m, t, a)) continue;
+        counts[m] = (counts[m] || 0) + n;
+        tags[t || "none"] = (tags[t || "none"] || 0) + n;
+        if (a) amb += n;
+        total += n;
       }
       if (!total) continue;
       const [lon, lat] = f.geometry.coordinates;
       const pt = map.project([lon, lat]);
-      items.push({ lon, lat, x: pt.x, y: pt.y, counts, total });
+      items.push({ lon, lat, x: pt.x, y: pt.y, counts, tags, amb, total });
     }
     items.sort((a, b) => b.total - a.total);
     const kept = [];
@@ -265,6 +365,8 @@
       host.x = (host.x * host.total + it.x * it.total) / w;
       host.y = (host.y * host.total + it.y * it.total) / w;
       for (const [t, n] of Object.entries(it.counts)) host.counts[t] = (host.counts[t] || 0) + n;
+      for (const [t, n] of Object.entries(it.tags)) host.tags[t] = (host.tags[t] || 0) + n;
+      host.amb += it.amb;
       host.total = w;
     }
     return kept;
@@ -273,9 +375,10 @@
   function renderClusters(clusters) {
     const keep = new Set();
     for (const c of mergeOnScreen(clusters)) {
-      const counts = TYPES.map(([t]) => [t, c.counts[t] || 0]).filter(([, n]) => n > 0);
+      const counts = MATCH.map(([t]) => [t, c.counts[t] || 0]).filter(([, n]) => n > 0);
       const total = c.total, center = [c.lon, c.lat];
-      const sig = `${c.lon.toFixed(5)},${c.lat.toFixed(5)}|${counts.map(([t, n]) => t + n).join(",")}`;
+      const sig = `${c.lon.toFixed(5)},${c.lat.toFixed(5)}|${counts.map(([t, n]) => t + n).join(",")}|` +
+        `${Object.entries(c.tags).map(([t, n]) => t + n).join(",")}|${c.amb}`;
       keep.add(sig);
       if (markers.has(sig)) continue;
       const el = pieElement(counts, total);
@@ -287,7 +390,7 @@
       el.addEventListener("mouseenter", () => {
         hoverPopup?.remove();
         hoverPopup = new maplibregl.Popup({ closeButton: false, offset: el.offsetWidth / 2 + 4, className: "pie-popup" })
-          .setLngLat(center).setHTML(pieDetails(counts, total)).addTo(map);
+          .setLngLat(center).setHTML(pieDetails(counts, c.tags, c.amb, total)).addTo(map);
       });
       el.addEventListener("mouseleave", () => { hoverPopup?.remove(); hoverPopup = null; });
       markers.set(sig, new maplibregl.Marker({ element: el }).setLngLat(center).addTo(map));
@@ -322,11 +425,15 @@
     return el;
   }
 
-  function pieDetails(counts, total) {
-    const rows = counts.slice().sort((a, b) => b[1] - a[1]).map(([t, n]) =>
-      `<tr><td><span class="sw" style="background:${COLOR[t]}"></span>${NAME[t]}</td>
-       <td class="n">${PCT.format(n / total)}</td><td class="n">${NUM.format(n)}</td></tr>`).join("");
-    return `<div class="pie-details"><b>${NUM.format(total)} stazioni</b><table>${rows}</table>
+  function pieDetails(counts, tags, amb, total) {
+    const row = (sw, name, n) => `<tr><td>${sw}${name}</td><td class="n">${PCT.format(n / total)}</td><td class="n">${NUM.format(n)}</td></tr>`;
+    const m = counts.slice().sort((a, b) => b[1] - a[1])
+      .map(([t, n]) => row(`<span class="sw" style="background:${COLOR[t]}"></span>`, NAME[t], n)).join("");
+    const t = TAGS.filter(([k]) => tags[k] && k !== "none")
+      .map(([k, c]) => row(`<span class="sw ring" style="border-color:${k === "ok" ? "#94a3b8" : c}"></span>`, NAME[k], tags[k])).join("");
+    const a = amb ? row(`<span class="sw halo"></span>`, "Ambiguo", amb) : "";
+    return `<div class="pie-details"><b>${NUM.format(total)} stazioni</b><table>${m}
+      ${t || a ? `<tr class="sep"><td colspan="3"></td></tr>${t}${a}` : ""}</table>
       <div class="hint">Clic per ingrandire</div></div>`;
   }
 
@@ -337,55 +444,54 @@
   }
 
   // ---------------------------------------------------------------- confronto tag
-  // Stato di ogni tag: diverso, equivalente (stesso valore scritto in modo diverso),
-  // mancante su OSM, solo OSM, uguale. Le differenze vengono mostrate per prime.
+  // Lo stato di ogni tag arriva dal server (stesse regole usate per le categorie):
+  // in conflitto, mancante su OSM, PUN inferiore (compatibile), equivalente, uguale.
   const STATES = {
-    diff: { icon: "≠", label: "Diverso", order: 0 },
+    conflict: { icon: "≠", label: "In conflitto", order: 0 },
     missing: { icon: "+", label: "Manca su OSM", order: 1 },
-    equiv: { icon: "≈", label: "Equivalente", order: 2 },
-    same: { icon: "✓", label: "Uguale", order: 3 },
-    osm: { icon: "·", label: "Solo su OSM", order: 4 },
-    pun: { icon: "·", label: "Solo nel PUN", order: 5 },
+    fewer: { icon: "≤", label: "PUN inferiore (compatibile)", order: 2 },
+    equiv: { icon: "≈", label: "Equivalente", order: 3 },
+    same: { icon: "✓", label: "Uguale", order: 4 },
+    osm: { icon: "·", label: "Solo su OSM", order: 5 },
+    pun: { icon: "·", label: "Solo nel PUN", order: 6 },
   };
-  // Tag del PUN che descrivono la fonte o l'indirizzo: non sono "mancanti" su OSM.
-  const PUN_META = (k) => k === "ref" || k.startsWith("addr:");
-
-  function normValue(k, v) {
-    let s = String(v).trim().toLowerCase();
-    if (/output$/.test(k)) {
-      const m = s.replace(",", ".").match(/[\d.]+/);
-      if (m) s = String(parseFloat(m[0]) / (/kw/.test(s) || !/w/.test(s) ? 1 : 1000));
-    }
-    return s;
-  }
-
-  function compareTag(k, pv, ov, serverDiff) {
-    if (pv == null) return "osm";
-    if (ov == null) return PUN_META(k) || !serverDiff ? "pun" : "missing";
-    if (normValue(k, pv) === normValue(k, ov)) return String(pv).trim() === String(ov).trim() ? "same" : "equiv";
-    if (k === "operator" && !(k in serverDiff)) return "equiv"; // stesso operatore secondo gli alias
-    return "diff";
-  }
 
   function diffTable(ptags, otags, serverDiff, hasOsm) {
     const keys = [...new Set([...Object.keys(ptags), ...Object.keys(otags)])];
     if (!keys.length) return "";
     const rows = keys.map((k) => {
-      let st = compareTag(k, ptags[k], otags[k], hasOsm ? serverDiff : null);
+      const pv = ptags[k], ov = otags[k], d = serverDiff[k];
+      let st;
       if (!hasOsm) st = "pun";
-      if (st === "pun" && !PUN_META(k) && hasOsm) st = "missing";
-      return { k, st, pv: ptags[k], ov: otags[k] };
+      else if (d) st = { diff: "conflict" }[d[2]] || d[2] || "conflict"; // [pun, osm, stato]
+      else if (pv == null) st = "osm";
+      else if (ov == null) st = "pun";
+      else st = String(pv).trim() === String(ov).trim() ? "same" : "equiv";
+      // Per i siti condivisi il server confronta la somma delle voci PUN.
+      const site = d && d[0] != null && String(d[0]) !== String(pv) ? d[0] : null;
+      return { k, st: STATES[st] ? st : "conflict", pv, ov, site };
     }).sort((a, b) => STATES[a.st].order - STATES[b.st].order || a.k.localeCompare(b.k));
     const counts = {};
     rows.forEach((r) => (counts[r.st] = (counts[r.st] || 0) + 1));
-    const summary = hasOsm ? ["diff", "missing", "equiv", "same"].filter((s) => counts[s])
+    const summary = hasOsm ? ["conflict", "missing", "fewer", "equiv", "same"].filter((s) => counts[s])
       .map((s) => `<span class="chip ${s}">${STATES[s].icon} ${counts[s]} ${STATES[s].label}</span>`).join("") : "";
+    const none = '<span class="none">—</span>';
     const body = rows.map((r) => `<tr class="${r.st}" title="${STATES[r.st].label}">
         <td class="st">${STATES[r.st].icon}</td><th>${esc(r.k)}</th>
-        <td>${r.pv == null ? '<span class="none">—</span>' : esc(r.pv)}</td>
-        ${hasOsm ? `<td>${r.ov == null ? '<span class="none">—</span>' : esc(r.ov)}</td>` : ""}</tr>`).join("");
+        <td>${r.pv == null ? none : esc(r.pv)}${r.site != null ? ` <span class="site" title="Somma delle voci PUN dello stesso sito">(sito: ${esc(r.site)})</span>` : ""}</td>
+        ${hasOsm ? `<td>${r.ov == null ? none : esc(r.ov)}</td>` : ""}</tr>`).join("");
     return `${summary ? `<div class="chips">${summary}</div>` : ""}
       <table class="diff-table"><tr><th></th><th>Tag</th><th>PUN</th>${hasOsm ? "<th>OSM</th>" : ""}</tr>${body}</table>`;
+  }
+
+  function badges(d) {
+    const out = [`<span class="badge" style="background:${COLOR[d.match_type]}" title="${esc(DESC[d.match_type])}">${esc(NAME[d.match_type])}</span>`];
+    if (d.tag_status) {
+      const c = d.tag_status === "ok" ? "#16a34a" : TAG_COLOR[d.tag_status];
+      out.push(`<span class="badge" style="background:${c}" title="${esc(DESC[d.tag_status])}">${esc(NAME[d.tag_status])}</span>`);
+    }
+    if (d.ambiguous) out.push(`<span class="badge" style="background:${AMB_COLOR}" title="${esc(AMB[0][3])}">Ambiguo</span>`);
+    return out.join(" ");
   }
 
   async function openPopup(id, lngLat) {
@@ -394,7 +500,7 @@
     try {
       const res = await fetch(`${API}/v1/stations/${encodeURIComponent(id)}`);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      data = (await res.json()).properties;
+      data = normProps((await res.json()).properties);
     } catch (err) {
       popup.setHTML(`Impossibile caricare i dettagli: ${esc(err.message)}`);
       return;
@@ -416,15 +522,16 @@
     }
     const cands = (data.candidates || []).map((c) =>
       `<li><a href="https://www.openstreetmap.org/${OSM_TYPE[c.osm_type]}/${c.osm_id}" target="_blank" rel="noopener">${OSM_TYPE[c.osm_type]}/${c.osm_id}</a>
-       · ${NUM.format(c.distance_m)} m · punteggio ${NUM.format(c.score)}${c.taken ? " · già abbinato a un'altra stazione PUN" : ""}</li>`).join("");
+       · ${NUM.format(c.distance_m)} m${c.operator ? ` · ${esc(c.operator)}` : ""}${c.taken ? " · già abbinato a un'altra stazione PUN" : ""}</li>`).join("");
+    const candTitle = data.ambiguous ? "Altri candidati OSM altrettanto plausibili" : "Oggetti OSM più vicini";
     popup.setHTML(`<div class="popup">
       <h3>${esc(ptags.operator || otags.operator || otags.name || "Stazione di ricarica")}</h3>
-      <span class="badge" style="background:${COLOR[data.match_type]}">${esc(NAME[data.match_type])}</span>
-      ${DESC[data.match_type]}${data.distance_m != null ? ` · <b>${NUM.format(data.distance_m)} m</b> di distanza` : ""}
+      <div class="badges">${badges(data)}</div>
+      <div>${DESC[data.match_type]}${data.distance_m != null ? ` · <b>${NUM.format(data.distance_m)} m</b> di distanza` : ""}</div>
       ${pun ? `<div>${esc(ptags["addr:street_address"] || "")} ${esc(ptags["addr:city"] || "")} · Codice PUN <code>${esc(pun.ref)}</code></div>` : ""}
       <div class="links">${links.join("")}</div>
       ${table}
-      ${cands ? `<div><b>Altri candidati OSM</b><ul>${cands}</ul></div>` : ""}
+      ${cands ? `<div class="cands"><b>${candTitle}</b><ul>${cands}</ul></div>` : ""}
     </div>`);
   }
 
@@ -457,8 +564,16 @@
   async function loadStats() {
     try {
       const s = await (await fetch(`${API}/v1/stats`)).json();
-      for (const [t] of TYPES) {
-        legendItems[t].querySelector(".count").innerHTML = ` · <b>${NUM.format(s.counts[t] || 0)}</b> in Italia`;
+      const set = (key, n) => {
+        if (legendItems[key]) legendItems[key].querySelector(".count").innerHTML = ` · <b>${NUM.format(n || 0)}</b> in Italia`;
+      };
+      const total = Object.values(s.counts || {}).reduce((a, b) => a + b, 0);
+      for (const [t] of MATCH) set("m:" + t, s.counts[t]);
+      if (s.tag_counts) {
+        const tc = s.tag_counts;
+        for (const [t] of TAGS) set("t:" + t, t === "none" ? (s.counts.pun_only || 0) + (s.counts.osm_only || 0) : tc[t]);
+        set("a:1", s.ambiguous);
+        set("a:0", total - (s.ambiguous || 0));
       }
     } catch (err) { /* i totali sono facoltativi */ }
   }

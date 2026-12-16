@@ -78,3 +78,8 @@ RETURNS boolean LANGUAGE sql STABLE AS $$
         ELSE g && ST_MakeEnvelope(minx, miny, maxx, maxy, 4326)
     END
 $$;
+
+-- v2: tag status and ambiguity flag, independent of the match type.
+ALTER TABLE result ADD COLUMN IF NOT EXISTS tag_status text;
+ALTER TABLE result ADD COLUMN IF NOT EXISTS ambiguous boolean NOT NULL DEFAULT false;
+CREATE INDEX IF NOT EXISTS result_tag_idx ON result (tag_status);

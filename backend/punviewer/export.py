@@ -30,7 +30,8 @@ def run(cfg: Config, conn: psycopg.Connection) -> Path:
     tmp = out_dir / (final.name + ".tmp.osm.pbf")
     tmp.unlink(missing_ok=True)
     rows = conn.execute("""SELECT id, match_type, ST_X(geom), ST_Y(geom), pun_ref, pun_tags, osm_type, osm_id,
-                                  osm_version, ST_X(osm_geom), ST_Y(osm_geom), osm_tags, distance_m, score
+                                  osm_version, ST_X(osm_geom), ST_Y(osm_geom), osm_tags, distance_m, score,
+                                  tag_status, ambiguous
                            FROM result ORDER BY id""")
     header = osmium.io.Header()
     header.set("generator", "pun-viewer")
@@ -38,9 +39,13 @@ def run(cfg: Config, conn: psycopg.Connection) -> Path:
     writer = osmium.SimpleWriter(str(tmp), header=header)
     try:
         nid = 0
-        for (rid, mtype, lon, lat, pref, ptags, ot, oid, over, olon, olat, otags, dist, score) in rows:
+        for (rid, mtype, lon, lat, pref, ptags, ot, oid, over, olon, olat, otags, dist, score, tstatus, amb) in rows:
             nid -= 1
             tags = {"amenity": "charging_station", "match:type": mtype, "match:id": rid}
+            if tstatus:
+                tags["match:tags"] = tstatus
+            if amb:
+                tags["match:ambiguous"] = "yes"
             tags.update(_prefixed("pun", ptags))
             if pref:
                 tags["pun:ref"] = pref

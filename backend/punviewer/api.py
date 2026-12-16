@@ -22,7 +22,8 @@ from .config import load
 log = logging.getLogger(__name__)
 cfg = load()
 
-MATCH_TYPES = ("ref", "exact", "near", "probable", "conflict", "ambiguous", "shared", "pun_only", "osm_only")
+MATCH_TYPES = ("ref", "near", "probable", "shared", "pun_only", "osm_only")
+TAG_STATUSES = ("ok", "missing", "conflict")
 SUMMARY_KEYS = ("operator", "charging_station:output", "capacity", "name", "network", "brand")
 
 
@@ -113,6 +114,8 @@ async def stations(
     response: Response,
     bbox: Annotated[str, Query(description="minLon,minLat,maxLon,maxLat (WGS84)")],
     types: Annotated[str | None, Query(description="comma-separated match types")] = None,
+    tags: Annotated[str | None, Query(description="comma-separated tag statuses: ok, missing, conflict")] = None,
+    ambiguous: Annotated[bool | None, Query(description="only ambiguous (true) or non-ambiguous (false)")] = None,
     operator: Annotated[str | None, Query(description="case-insensitive substring of the PUN or OSM operator")] = None,
     limit: Annotated[int, Query(ge=1, le=20000)] = 4000,
     cluster: Annotated[bool, Query(description="return clusters when more than `limit` features match")] = True,
@@ -128,6 +131,15 @@ async def stations(
 
     where = "geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326) AND match_type = ANY(%s)"
     params: list = [minx, miny, maxx, maxy, mtypes]
+    if tags:
+        statuses = [t.strip() for t in tags.split(",") if t.strip()]
+        if any(t not in TAG_STATUSES for t in statuses):
+            raise HTTPException(400, f"tags must be among {', '.join(TAG_STATUSES)}")
+        where += " AND tag_status = ANY(%s)"
+        params.append(statuses)
+    if ambiguous is not None:
+        where += " AND ambiguous = %s"
+        params.append(ambiguous)
     if operator:
         where += " AND (pun_tags->>'operator' ILIKE %s OR osm_tags->>'operator' ILIKE %s)"
         params += [f"%{operator}%", f"%{operator}%"]
@@ -136,7 +148,8 @@ async def stations(
         cur = await conn.execute(f"""
             SELECT id, match_type, ST_X(geom), ST_Y(geom), pun_ref, ST_X(pun_geom), ST_Y(pun_geom), pun_tags,
                    osm_type, osm_id, ST_X(osm_geom), ST_Y(osm_geom), osm_tags, distance_m, score,
-                   (SELECT count(*) FROM jsonb_object_keys(COALESCE(diff, '{{}}'::jsonb)))
+                   (SELECT count(*) FROM jsonb_object_keys(COALESCE(diff, '{{}}'::jsonb))), tag_status, ambiguous,
+                   CASE WHEN ambiguous THEN candidates END
             FROM result WHERE {where} LIMIT %s""", params + [limit + 1])
         rows = await cur.fetchall()
         if len(rows) > limit and cluster:
@@ -146,8 +159,10 @@ async def stations(
             cur = await conn.execute(f"""
                 SELECT ST_X(c), ST_Y(c), n, counts FROM (
                     SELECT ST_Centroid(ST_Collect(geom)) AS c, sum(k)::int AS n,
-                           jsonb_object_agg(match_type, k) AS counts
-                    FROM (SELECT ST_SnapToGrid(geom, %s) AS cellg, match_type, count(*) AS k, ST_Collect(geom) AS geom
+                           jsonb_object_agg(combo, k) AS counts
+                    FROM (SELECT ST_SnapToGrid(geom, %s) AS cellg,
+                                 match_type || '|' || COALESCE(tag_status, '') || '|' || (CASE WHEN ambiguous THEN 1 ELSE 0 END) AS combo,
+                                 count(*) AS k, ST_Collect(geom) AS geom
                           FROM result WHERE {where} GROUP BY 1, 2) s
                     GROUP BY cellg) t""", [cell] + params)
             clusters = await cur.fetchall()
@@ -157,13 +172,17 @@ async def stations(
                                   "properties": {"cluster": True, "count": r[2], "counts": r[3]}} for r in clusters]}
 
     feats = []
-    for (rid, mtype, x, y, pref, px, py, ptags, ot, oid, ox, oy, otags, dist, score, ndiff) in rows[:limit]:
+    for (rid, mtype, x, y, pref, px, py, ptags, ot, oid, ox, oy, otags, dist, score, ndiff, tstatus, amb,
+         cands) in rows[:limit]:
         feats.append({
             "type": "Feature",
             "id": rid,
             "geometry": {"type": "Point", "coordinates": [x, y]},
             "properties": {
-                "id": rid, "match_type": mtype, "distance_m": dist, "score": score, "diff_count": ndiff,
+                "id": rid, "match_type": mtype, "tag_status": tstatus, "ambiguous": amb,
+                "distance_m": dist, "score": score, "diff_count": ndiff,
+                "candidates": [{k: c[k] for k in ("osm_type", "osm_id", "lon", "lat", "distance_m") if k in c}
+                               for c in cands if "lon" in c] if cands else None,
                 "pun": {"ref": pref, "lon": px, "lat": py, **(_summary(ptags) or {})} if pref else None,
                 "osm": {"type": ot, "id": oid, "lon": ox, "lat": oy, **(_summary(otags) or {})} if ot else None,
             },
@@ -182,7 +201,8 @@ async def station(request: Request, response: Response, station_id: str):
         cur = await conn.execute("""
             SELECT r.id, r.match_type, ST_X(r.geom), ST_Y(r.geom), r.pun_ref, ST_X(r.pun_geom), ST_Y(r.pun_geom),
                    r.pun_tags, r.osm_type, r.osm_id, r.osm_version, ST_X(r.osm_geom), ST_Y(r.osm_geom), r.osm_tags,
-                   r.distance_m, r.score, r.diff, r.candidates, p.first_seen, p.last_seen, p.atp_run
+                   r.distance_m, r.score, r.diff, r.candidates, p.first_seen, p.last_seen, p.atp_run,
+                   r.tag_status, r.ambiguous
             FROM result r LEFT JOIN pun_station p ON p.ref = r.pun_ref WHERE r.id = %s""", (station_id,))
         r = await cur.fetchone()
     if not r:
@@ -190,7 +210,7 @@ async def station(request: Request, response: Response, station_id: str):
     return {
         "type": "Feature", "id": r[0], "geometry": {"type": "Point", "coordinates": [r[2], r[3]]},
         "properties": {
-            "id": r[0], "match_type": r[1], "distance_m": r[14], "score": r[15], "diff": r[16], "candidates": r[17],
+            "id": r[0], "match_type": r[1], "tag_status": r[21], "ambiguous": r[22], "distance_m": r[14], "score": r[15], "diff": r[16], "candidates": r[17],
             "pun": {"ref": r[4], "lon": r[5], "lat": r[6], "tags": r[7], "first_seen": r[18], "last_seen": r[19],
                     "atp_run": r[20]} if r[4] else None,
             "osm": {"type": r[8], "id": r[9], "version": r[10], "lon": r[11], "lat": r[12], "tags": r[13],
@@ -209,8 +229,12 @@ async def stats(request: Request, response: Response,
         return Response(status_code=304, headers=dict(response.headers))
     async with request.app.state.pool.connection() as conn:
         if by == "match_type":
-            cur = await conn.execute("SELECT match_type, count(*) FROM result GROUP BY 1 ORDER BY 2 DESC")
-            return {"generation": gen, "by": by, "counts": {k: v for k, v in await cur.fetchall()}}
+            counts = {k: v for k, v in await (await conn.execute(
+                "SELECT match_type, count(*) FROM result GROUP BY 1 ORDER BY 2 DESC")).fetchall()}
+            tag_counts = {k: v for k, v in await (await conn.execute(
+                "SELECT tag_status, count(*) FROM result WHERE tag_status IS NOT NULL GROUP BY 1")).fetchall()}
+            amb = (await (await conn.execute("SELECT count(*) FROM result WHERE ambiguous")).fetchone())[0]
+            return {"generation": gen, "by": by, "counts": counts, "tag_counts": tag_counts, "ambiguous": amb}
         key = "pun_tags->>'addr:state'" if by == "region" else "pun_tags->>'operator'"
         cur = await conn.execute(f"""SELECT k, jsonb_object_agg(match_type, n), sum(n)::int FROM
                                      (SELECT {key} AS k, match_type, count(*) n FROM result WHERE pun_ref IS NOT NULL

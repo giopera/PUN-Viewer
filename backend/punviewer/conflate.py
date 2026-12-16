@@ -1,17 +1,25 @@
 """Match PUN stations to OSM charging stations.
 
-Match types
------------
-ref        OSM object carries the PUN reference (ref:PUN / ref:pun / pun:ref).
-exact      within NEAR_RADIUS_M and operator or sockets agree.
-near       within NEAR_RADIUS_M, attributes not comparable (OSM lacks them).
-conflict   within NEAR_RADIUS_M, but operator and/or sockets disagree.
-probable   between NEAR_RADIUS_M and MATCH_RADIUS_M, attributes agree.
-ambiguous  two OSM candidates score almost the same; best one assigned.
+Every result has two independent classifications plus a flag.
+
+Match type (how the PUN station was found on OSM)
+-------------------------------------------------
+ref        the OSM object carries the PUN reference (ref:PUN / ref:pun / pun:ref).
+near       an OSM object within NEAR_RADIUS_M (50 m).
+probable   between NEAR_RADIUS_M and MATCH_RADIUS_M, and operator or sockets agree.
 shared     close to an OSM object already matched to another PUN station of a
            compatible operator: OSM maps several PUN locations as one feature.
 pun_only   no suitable OSM object: missing from OSM.
 osm_only   OSM object with no PUN station assigned.
+
+Tag status (matched stations only)
+----------------------------------
+ok         every PUN tag is on OSM with the same (or an equivalent) value.
+missing    no conflicts, but some PUN tags are absent on OSM.
+conflict   at least one tag is present on both sides with different values
+           (operator, capacity, sockets, power, authentication, hours...).
+
+ambiguous  flag: another OSM object is an almost equally good candidate.
 """
 
 from __future__ import annotations
@@ -144,32 +152,91 @@ def _num(v: str | None) -> float | None:
         x = float(m.group(0).replace(",", "."))
     except ValueError:
         return None
-    if "w" in v.lower() and "kw" not in v.lower():
-        x /= 1000  # plain watts
+    low = v.lower()
+    if ("w" in low and "kw" not in low) or ("w" not in low and x > 1000):
+        x /= 1000  # plain watts ("22000 W" or a bare "22144")
     return x
 
 
-def tag_diff(pun: dict, osm: dict) -> dict:
-    """Keys where OSM is missing or disagrees with PUN: {key: [pun, osm]}."""
-    diff = {}
-    keys = set(COMPARE_KEYS) | {k for k in pun if k.startswith("socket:")}
-    for k in sorted(keys):
-        pv, ov = pun.get(k), osm.get(k)
-        if pv is None:
+_META = ("ref", "amenity", "name")
+
+
+def _norm_hours(v: str) -> str:
+    s = re.sub(r"\s+", " ", v.strip().lower())
+    return "24/7" if s in ("24/7", "mo-su 00:00-24:00", "mo-su 00:00-23:59", "00:00-24:00") else s
+
+
+def compare_value(key: str, pv: str, ov: str) -> str:
+    """'same', 'equiv' (same meaning, written differently), 'fewer' (PUN count lower) or 'conflict'."""
+    if pv.strip() == ov.strip():
+        return "same"
+    if key == "operator":
+        sim = operator_similarity({"operator": pv}, {"operator": ov})
+        return "conflict" if sim is not None and sim < 0.3 else "equiv"
+    if key.endswith("output"):
+        a, b = _num(pv), _num(ov)
+        if a is not None and b is not None:
+            # Nominal vs measured power differ slightly (22 vs 22.1 / 20.4 kW).
+            return "equiv" if abs(a - b) <= max(0.6, 0.1 * max(a, b)) else "conflict"
+    if key == "opening_hours":
+        return "equiv" if _norm_hours(pv) == _norm_hours(ov) else "conflict"
+    if key == "capacity" or (key.startswith("socket:") and key.count(":") == 1):
+        a, b = _num(pv), _num(ov)
+        if a is not None and b is not None:
+            if a == b:
+                return "equiv"
+            # The ATP scraper groups PUN connectors in batches, so a location
+            # can be split and its counts come out too low (84 % of PUN
+            # locations report capacity=1). A lower PUN count is therefore not
+            # evidence against OSM; only a higher one is a real conflict.
+            return "fewer" if a < b else "conflict"
+    return "equiv" if pv.strip().lower() == ov.strip().lower() else "conflict"
+
+
+def tag_check(pun: dict, osm: dict) -> tuple[str, dict]:
+    """Compare the PUN tags with the OSM tags.
+
+    Returns (status, diff) where diff maps each key that is not identical to
+    [pun_value, osm_value, state] with state 'missing', 'equiv', 'fewer' or 'conflict'.
+    """
+    diff: dict[str, list] = {}
+    for k, pv in sorted(pun.items()):
+        if k in _META or k.startswith("addr:") or k.startswith("@") or pv in (None, ""):
             continue
+        ov = osm.get(k)
         if ov is None:
-            diff[k] = [pv, None]
+            diff[k] = [pv, None, "missing"]
             continue
-        if k == "operator":
-            if operator_similarity(pun, {"operator": ov}) != 1.0:
-                diff[k] = [pv, ov]
+        state = compare_value(k, str(pv), str(ov))
+        if state != "same":
+            diff[k] = [pv, ov, state]
+    states = {d[2] for d in diff.values()}
+    status = "conflict" if "conflict" in states else "missing" if "missing" in states else "ok"
+    return status, diff
+
+
+def combine_tags(tag_sets: list[dict]) -> dict:
+    """Merge the tags of several PUN entries describing one site."""
+    out = dict(tag_sets[0])
+    for k in {k for t in tag_sets for k in t}:
+        vals = [t[k] for t in tag_sets if k in t]
+        if k == "capacity" or (k.startswith("socket:") and k.count(":") == 1):
+            nums = [_num(v) for v in vals]
+            if all(n is not None for n in nums):
+                out[k] = str(int(sum(nums)))
         elif k.endswith("output"):
-            a, b = _num(pv), _num(ov)
-            if a is None or b is None or abs(a - b) > 0.6:
-                diff[k] = [pv, ov]
-        elif pv.strip().lower() != ov.strip().lower():
-            diff[k] = [pv, ov]
-    return diff
+            nums = [n for n in (_num(v) for v in vals) if n is not None]
+            if nums:
+                m = max(nums)
+                out[k] = f"{int(m) if m.is_integer() else m} kW"
+        else:
+            out.setdefault(k, vals[0])
+    return out
+
+
+def tag_diff(pun: dict, osm: dict) -> dict:
+    """Keys where OSM is missing or disagrees with PUN: {key: [pun, osm]} (legacy helper)."""
+    return {k: v[:2] for k, v in tag_check(pun, osm)[1].items() if v[2] != "equiv"}
 
 
 @dataclass
@@ -194,26 +261,20 @@ def score_pair(dist: float, op: float | None, sock: float | None, ref: bool, kin
     return round(s, 4)
 
 
-def classify(c: Cand, near: float, ambiguous: bool) -> str | None:
+def classify(c: Cand, near: float) -> str | None:
+    """Geometric / reference match type, or None if the candidate is not a match."""
     if c.ref:
         return "ref"
-    # The operator is the strongest signal. Sockets only decide when OSM has
-    # no operator: socket tagging on OSM is often incomplete, so a socket
-    # mismatch with a matching operator is reported as a tag diff, not a conflict.
+    if c.dist <= near:
+        return "near"
+    # Further away: only accept when the attributes agree. The operator is the
+    # strongest signal; sockets decide only when OSM has no operator.
     if c.op is not None:
         agree, disagree = c.op >= 0.5, c.op < 0.3
     else:
         agree = c.sock is not None and c.sock > 0
         disagree = c.sock is not None and c.sock == 0
-    if c.dist <= near:
-        if ambiguous:
-            return "ambiguous"
-        if disagree:
-            return "conflict"
-        return "exact" if agree else "near"
-    if agree and not disagree:
-        return "ambiguous" if ambiguous else "probable"
-    return None
+    return "probable" if agree and not disagree else None
 
 
 def run(cfg: Config, conn: psycopg.Connection) -> dict:
@@ -250,30 +311,43 @@ def run(cfg: Config, conn: psycopg.Connection) -> dict:
         if c.pun in used_pun or c.osm in used_osm:
             continue
         others = [o for o in by_pun[c.pun] if o is not c and o.osm not in used_osm]
-        amb = not c.ref and any(abs(o.score - c.score) < 0.02 and o.dist <= cfg.near_radius_m
+        amb = not c.ref and any(abs(o.score - c.score) < 0.02 and o.dist <= max(cfg.near_radius_m, c.dist)
                                 and osm[o.osm][1] == osm[c.osm][1] for o in others)
-        mtype = classify(c, cfg.near_radius_m, amb)
+        mtype = classify(c, cfg.near_radius_m)
         if mtype is None:
             continue
         used_pun.add(c.pun)
         used_osm.add(c.osm)
-        rows.append((mtype, c, others if amb else []))
+        rows.append((mtype, c, [o for o in others if abs(o.score - c.score) < 0.02] if amb else []))
 
     gen = int((db.get_state(conn, "conflation") or {}).get("generation", 0)) + 1
     out = []
     counts: dict[str, int] = {}
+    tag_counts: dict[str, int] = {}
+    n_ambiguous = 0
 
-    def add(row):
-        out.append(row)
-        counts[row[1]] = counts.get(row[1], 0) + 1
+    def cand_json(o: Cand, **extra) -> dict:
+        _, okind, olon, olat, otags = osm[o.osm]
+        return {"osm_type": o.osm[0], "osm_id": o.osm[1], "lon": olon, "lat": olat, "kind": okind,
+                "operator": otags.get("operator"), "distance_m": round(o.dist, 1), "score": o.score, **extra}
 
-    for mtype, c, others in rows:
-        plon, plat, ptags = pun[c.pun]
-        ver, kind, olon, olat, otags = osm[c.osm]
-        cands = [{"osm_type": o.osm[0], "osm_id": o.osm[1], "distance_m": round(o.dist, 1), "score": o.score}
-                 for o in sorted(others, key=lambda o: -o.score)[:5]] or None
-        add((f"pun:{c.pun}", mtype, plon, plat, c.pun, plon, plat, ptags, c.osm[0], c.osm[1], ver, olon, olat, otags,
-             round(c.dist, 1), c.score, tag_diff(ptags, otags), cands))
+    def add(rid, mtype, lon, lat, pref, ptags, okey, dist, score, cands, ambiguous=False):
+        nonlocal n_ambiguous
+        plon = plat = ver = olon = olat = otags = None
+        if pref is not None:
+            plon, plat, _ = pun[pref]
+        tstatus, diff = None, None
+        if okey is not None:
+            ver, _, olon, olat, otags = osm[okey]
+            if ptags is not None:
+                tstatus, diff = tag_check(combined.get(okey, ptags), otags)
+                tag_counts[tstatus] = tag_counts.get(tstatus, 0) + 1
+        counts[mtype] = counts.get(mtype, 0) + 1
+        n_ambiguous += bool(ambiguous)
+        out.append((rid, mtype, tstatus, bool(ambiguous), lon, lat, pref, plon, plat, ptags,
+                    okey[0] if okey else None, okey[1] if okey else None, ver, olon, olat, otags,
+                    dist, score, diff, cands))
+
     # PUN stations sharing an already matched OSM object.
     shared: dict[str, Cand] = {}
     for ref, cs in by_pun.items():
@@ -283,35 +357,44 @@ def run(cfg: Config, conn: psycopg.Connection) -> dict:
             if c.osm in used_osm and c.dist <= cfg.near_radius_m and not (c.op is not None and c.op < 0.3):
                 shared[ref] = c
                 break
+    # When several PUN entries share one OSM object, OSM describes the whole
+    # site: compare it against the PUN entries combined (summed connectors).
+    group: dict[tuple[str, int], list[str]] = {}
+    for _, c, _ in rows:
+        group.setdefault(c.osm, []).append(c.pun)
+    for ref, c in shared.items():
+        group.setdefault(c.osm, []).append(ref)
+    combined = {okey: combine_tags([pun[r][2] for r in refs]) for okey, refs in group.items() if len(refs) > 1}
+
+    for mtype, c, others in rows:
+        plon, plat, ptags = pun[c.pun]
+        cands = [cand_json(o) for o in sorted(others, key=lambda o: -o.score)[:5]] or None
+        add(f"pun:{c.pun}", mtype, plon, plat, c.pun, ptags, c.osm, round(c.dist, 1), c.score, cands,
+            ambiguous=bool(others))
     for ref, c in shared.items():
         plon, plat, ptags = pun[ref]
-        ver, kind, olon, olat, otags = osm[c.osm]
-        add((f"pun:{ref}", "shared", plon, plat, ref, plon, plat, ptags, c.osm[0], c.osm[1], ver, olon, olat, otags,
-             round(c.dist, 1), c.score, tag_diff(ptags, otags), None))
+        add(f"pun:{ref}", "shared", plon, plat, ref, ptags, c.osm, round(c.dist, 1), c.score, None)
         used_pun.add(ref)
     for ref, (plon, plat, ptags) in pun.items():
         if ref in used_pun:
             continue
         # Nearest (unassigned or not) OSM object as a hint for mappers.
         near = sorted(by_pun.get(ref, []), key=lambda c: c.dist)[:3]
-        cands = [{"osm_type": o.osm[0], "osm_id": o.osm[1], "distance_m": round(o.dist, 1), "score": o.score,
-                  "taken": o.osm in used_osm} for o in near] or None
-        add((f"pun:{ref}", "pun_only", plon, plat, ref, plon, plat, ptags, None, None, None, None, None, None,
-             None, None, None, cands))
+        cands = [cand_json(o, taken=o.osm in used_osm) for o in near] or None
+        add(f"pun:{ref}", "pun_only", plon, plat, ref, ptags, None, None, None, cands)
     for key, (ver, kind, olon, olat, otags) in osm.items():
         if key in used_osm:
             continue
-        add((f"osm:{key[0]}{key[1]}", "osm_only", olon, olat, None, None, None, None, key[0], key[1], ver, olon, olat,
-             otags, None, None, None, None))
+        add(f"osm:{key[0]}{key[1]}", "osm_only", olon, olat, None, None, key, None, None, None)
 
     with conn.transaction():
         conn.execute("DELETE FROM result")
-        with conn.cursor().copy("""COPY result (id, match_type, geom, pun_ref, pun_geom, pun_tags, osm_type, osm_id,
-                                   osm_version, osm_geom, osm_tags, distance_m, score, diff, candidates, generation)
-                                   FROM STDIN""") as cp:
-            for (rid, mtype, lon, lat, pref, plon, plat, ptags, ot, oid, ver, olon, olat, otags, dist, score, diff,
-                 cands) in out:
-                cp.write_row((rid, mtype, f"SRID=4326;POINT({lon} {lat})", pref,
+        with conn.cursor().copy("""COPY result (id, match_type, tag_status, ambiguous, geom, pun_ref, pun_geom, pun_tags,
+                                   osm_type, osm_id, osm_version, osm_geom, osm_tags, distance_m, score, diff,
+                                   candidates, generation) FROM STDIN""") as cp:
+            for (rid, mtype, tstatus, amb, lon, lat, pref, plon, plat, ptags, ot, oid, ver, olon, olat, otags, dist,
+                 score, diff, cands) in out:
+                cp.write_row((rid, mtype, tstatus, amb, f"SRID=4326;POINT({lon} {lat})", pref,
                               f"SRID=4326;POINT({plon} {plat})" if plon is not None else None,
                               db.dumps(ptags) if ptags is not None else None, ot, oid, ver,
                               f"SRID=4326;POINT({olon} {olat})" if olon is not None else None,
@@ -319,6 +402,7 @@ def run(cfg: Config, conn: psycopg.Connection) -> dict:
                               db.dumps(diff) if diff is not None else None,
                               db.dumps(cands) if cands is not None else None, gen))
         stats = {"generation": gen, "built_at": datetime.now(timezone.utc).isoformat(), "counts": counts,
+                 "tag_counts": tag_counts, "ambiguous": n_ambiguous,
                  "pun_total": len(pun), "osm_total": len(osm), "duration_s": round(time.time() - t0, 1)}
         db.set_state(conn, "conflation", stats)
         # Only clear the flag if nothing changed since we read the inputs.

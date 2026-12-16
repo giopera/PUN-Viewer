@@ -49,7 +49,7 @@ def test_conflation_and_api(conn, tmp_path):
     ], [])
     conn.commit()
     stats = conflate.run(cfg, conn)
-    assert stats["counts"] == {"exact": 1, "near": 1, "pun_only": 1, "osm_only": 1}
+    assert stats["counts"] == {"near": 2, "pun_only": 1, "osm_only": 1}
     path = export.run(cfg, conn)
     assert path.exists() and (tmp_path / "exports" / "latest.osm.pbf").exists()
 
@@ -73,8 +73,11 @@ def test_conflation_and_api(conn, tmp_path):
         coarse = client.get("/v1/stations", params={"bbox": "6,35,19,48", "limit": 2, "grid": 1}).json()
         assert len(coarse["features"]) <= 2 and sum(f["properties"]["count"] for f in coarse["features"]) == 4
         d = client.get("/v1/stations/pun:A").json()["properties"]
-        assert d["match_type"] == "exact" and d["osm"]["id"] == 1 and d["distance_m"] < 10
-        assert client.get("/v1/stats").json()["counts"]["pun_only"] == 1
+        assert d["match_type"] == "near" and d["tag_status"] in ("ok", "missing") and d["ambiguous"] is False and d["osm"]["id"] == 1 and d["distance_m"] < 10
+        st = client.get("/v1/stats").json()
+        assert st["counts"]["pun_only"] == 1 and st["ambiguous"] == 0 and sum(st["tag_counts"].values()) == 2
+        props = r.json()["features"][0]["properties"]
+        assert all("|" in k for k in props["counts"])
         rows = client.get("/v1/stats", params={"by": "operator"}).json()["rows"]
         assert sum(r["total"] for r in rows) == 3
         assert client.get("/v1/status").json()["conflation"]["generation"] == 1

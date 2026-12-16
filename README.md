@@ -26,19 +26,39 @@ and records the **type of match** and the tags that differ.
 If a new ATP run contains less than 80 % of the previous station count (a broken
 scraper run, for example), the previous PUN snapshot is kept and `/v1/status` shows a warning.
 
-## Match types
+## Categories
+
+Every row has three independent attributes, so one station can appear in
+several categories at once (for example "near", "tag conflict" and "ambiguous").
+
+**`match_type`: how the OSM object was found.**
 
 | Type | Meaning |
 | --- | --- |
 | `ref` | The OSM object carries the PUN reference (`ref:PUN`, `ref:pun`, `pun:ref`). |
-| `exact` | Within 50 m, and the operator or sockets agree. |
-| `near` | Within 50 m, but OSM has no operator or sockets to compare. |
-| `conflict` | Within 50 m, but the operator disagrees (or, when OSM has no operator, the sockets disagree). Socket differences with a matching operator only appear in the tag diff. |
-| `probable` | 50 to 150 m apart, and the attributes agree. |
-| `ambiguous` | Several OSM objects are equally good candidates. The best one is assigned and the others are listed. |
+| `near` | An OSM object within 50 m. |
+| `probable` | 50 to 150 m apart, accepted only because the operator (or, without an operator, the sockets) agree. |
 | `shared` | Within 50 m of an OSM object that is already matched to another PUN station with a compatible operator. OSM maps several PUN locations (for example, separate columns at one car park) as one feature. |
 | `pun_only` | Nothing suitable on OSM, so the station is **missing from OSM**. The nearest candidates are listed as hints. |
 | `osm_only` | On OSM, with no PUN station assigned. It may be private, closed, or simply not registered in PUN. |
+
+**`tag_status`: how the OSM tags compare with PUN** (null for `pun_only` and `osm_only`).
+
+| Status | Meaning |
+| --- | --- |
+| `ok` | No differences, or only equivalent spellings (`22kW` vs `22 kW`, `24/7` vs `Mo-Su 00:00-24:00`, operator aliases). |
+| `missing` | OSM lacks some tags that PUN has, with no conflicting values. |
+| `conflict` | At least one tag has a different value on both sides: an unrelated operator, a different power output, more sockets or capacity in PUN than on OSM, different opening hours or authentication/payment values. |
+
+A PUN count (capacity, `socket:*`) *lower* than OSM's is not a conflict: the
+ATP export splits a site into one entry per charge point (most report
+`capacity=1`), while OSM usually maps the whole site. For `shared` objects the
+PUN counts of all entries at the site are summed before comparing. The `diff`
+field gives each differing key as `[pun, osm, state]` with state `missing`,
+`equiv`, `fewer` or `conflict`.
+
+**`ambiguous`: other OSM objects were almost equally good candidates.** The best
+one is assigned and the others are listed in `candidates` (with coordinates).
 
 Matching is one-to-one: each OSM object is assigned to at most one PUN station,
 best score first. The score combines distance, operator similarity (legal
@@ -53,7 +73,7 @@ All endpoints are read-only and return JSON with ETag caching and gzip.
 
 | Endpoint | Description |
 | --- | --- |
-| `GET /v1/stations?bbox=minLon,minLat,maxLon,maxLat` | GeoJSON for a bounding box. Optional parameters: `types=pun_only,conflict`, `operator=enel`, `limit` (default 4000). When more stations match than `limit`, it returns grid clusters with per-type counts instead. |
+| `GET /v1/stations?bbox=minLon,minLat,maxLon,maxLat` | GeoJSON for a bounding box. Optional parameters: `types=near,pun_only`, `tags=missing,conflict`, `ambiguous=true`, `operator=enel`, `limit` (default 4000). When more stations match than `limit`, it returns grid clusters instead, with counts keyed by `match_type|tag_status|ambiguous` (for example `near|conflict|1`). |
 | `GET /v1/stations/{id}` | Full record: PUN and OSM tags, both positions, distance, score, tag differences, other candidates. Ids look like `pun:<ref>` or `osm:n123`. |
 | `GET /v1/stats?by=match_type\|region\|operator` | Counts per match type, or per match type within each province (`region` groups by the PUN `addr:state`) or operator. |
 | `GET /v1/status` | Data freshness: ATP run, OSM data timestamp, last rebuild, errors and warnings. |

@@ -1,4 +1,4 @@
-from punviewer.conflate import Cand, canon_operator, classify, operator_similarity, socket_overlap, tag_diff
+from punviewer.conflate import Cand, canon_operator, classify, compare_value, operator_similarity, socket_overlap, tag_check
 
 
 def test_operator_aliases():
@@ -25,10 +25,18 @@ def test_sockets():
     assert socket_overlap(pun, {}) is None
 
 
-def test_tag_diff_normalises_power():
+def test_tag_check_states():
     pun = {"operator": "ENEL X WAY ITALIA SRL", "charging_station:output": "22 kW", "capacity": "2"}
     osm = {"operator": "Enel X", "charging_station:output": "22kW", "capacity": "4"}
-    assert tag_diff(pun, osm) == {"capacity": ["2", "4"]}
+    status, diff = tag_check(pun, osm)
+    assert status == "ok" and diff["capacity"][2] == "fewer"
+    status, diff = tag_check({"capacity": "4"}, {"capacity": "2"})
+    assert status == "conflict"
+    status, diff = tag_check({"operator": "EWIVA SRL", "socket:type2": "2"}, {"operator": "Tesla"})
+    assert status == "conflict" and diff["operator"][2] == "conflict"
+    status, _ = tag_check({"socket:type2": "2"}, {})
+    assert status == "missing"
+    assert compare_value("opening_hours", "24/7", "Mo-Su 00:00-24:00") in ("same", "equiv")
 
 
 def _c(dist, op=None, sock=None, ref=False):
@@ -36,13 +44,9 @@ def _c(dist, op=None, sock=None, ref=False):
 
 
 def test_classify():
-    assert classify(_c(10, ref=True), 50, False) == "ref"
-    assert classify(_c(10, op=1.0), 50, False) == "exact"
-    assert classify(_c(10), 50, False) == "near"
-    assert classify(_c(10, op=0.0), 50, False) == "conflict"
-    assert classify(_c(10, op=1.0, sock=0.0), 50, False) == "exact"
-    assert classify(_c(10, sock=0.0), 50, False) == "conflict"
-    assert classify(_c(10, op=1.0), 50, True) == "ambiguous"
-    assert classify(_c(120, op=1.0, sock=1.0), 50, False) == "probable"
-    assert classify(_c(120), 50, False) is None
-    assert classify(_c(120, op=0.0), 50, False) is None
+    assert classify(_c(10, ref=True), 50) == "ref"
+    assert classify(_c(10, op=1.0), 50) == "near"
+    assert classify(_c(10, op=0.0), 50) == "near"
+    assert classify(_c(120, op=1.0, sock=1.0), 50) == "probable"
+    assert classify(_c(120), 50) is None
+    assert classify(_c(120, op=0.0), 50) is None
