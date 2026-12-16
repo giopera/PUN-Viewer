@@ -573,7 +573,6 @@
   const closeSheet = () => { sheetEl.hidden = true; sheetBody.innerHTML = ""; };
   document.getElementById("sheet-close").addEventListener("click", closeSheet);
   document.addEventListener("keydown", (e) => e.key === "Escape" && closeSheet());
-  map.on("movestart", (e) => { if (e.originalEvent) closeSheet(); });
   function openSheet(lngLat) {
     sheetEl.hidden = false;
     // Sposta la mappa perché la stazione resti visibile sopra il pannello.
