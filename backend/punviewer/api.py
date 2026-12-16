@@ -81,7 +81,7 @@ def _parse_bbox(bbox: str) -> tuple[float, float, float, float]:
 
 def _parse_types(types: str | None) -> list[str]:
     if not types:
-        return list(MATCH_TYPES)
+        return []  # no filter: also keeps rows from an older comparison visible until it is rebuilt
     out = [t.strip() for t in types.split(",") if t.strip()]
     bad = [t for t in out if t not in MATCH_TYPES]
     if bad:
@@ -129,8 +129,11 @@ async def stations(
     if _cached(request, response, gen):
         return Response(status_code=304, headers=dict(response.headers))
 
-    where = "geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326) AND match_type = ANY(%s)"
-    params: list = [minx, miny, maxx, maxy, mtypes]
+    where = "geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326)"
+    params: list = [minx, miny, maxx, maxy]
+    if mtypes:
+        where += " AND match_type = ANY(%s)"
+        params.append(mtypes)
     if tags:
         statuses = [t.strip() for t in tags.split(",") if t.strip()]
         if any(t not in TAG_STATUSES for t in statuses):

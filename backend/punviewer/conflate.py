@@ -261,6 +261,11 @@ def score_pair(dist: float, op: float | None, sock: float | None, ref: bool, kin
     return round(s, 4)
 
 
+# Bump when the meaning of the result table changes: the updater then rebuilds
+# the comparison on start-up instead of waiting for an OSM or PUN change.
+MODEL_VERSION = 2
+
+
 def classify(c: Cand, near: float) -> str | None:
     """Geometric / reference match type, or None if the candidate is not a match."""
     if c.ref:
@@ -401,7 +406,7 @@ def run(cfg: Config, conn: psycopg.Connection) -> dict:
                               db.dumps(otags) if otags is not None else None, dist, score,
                               db.dumps(diff) if diff is not None else None,
                               db.dumps(cands) if cands is not None else None, gen))
-        stats = {"generation": gen, "built_at": datetime.now(timezone.utc).isoformat(), "counts": counts,
+        stats = {"generation": gen, "model": MODEL_VERSION, "built_at": datetime.now(timezone.utc).isoformat(), "counts": counts,
                  "tag_counts": tag_counts, "ambiguous": n_ambiguous,
                  "pun_total": len(pun), "osm_total": len(osm), "duration_s": round(time.time() - t0, 1)}
         db.set_state(conn, "conflation", stats)

@@ -121,7 +121,8 @@ def step(cfg: Config, conn: psycopg.Connection, backoff: Backoff) -> bool:
     dirty = db.get_state(conn, "conflation.dirty")
     cstate = db.get_state(conn, "conflation") or {}
     conn.commit()
-    if dirty and not busy and _age(cstate.get("built_at")) >= timedelta(seconds=cfg.conflate_min_interval):
+    stale_model = cstate.get("model") != conflate.MODEL_VERSION
+    if stale_model or (dirty and not busy and _age(cstate.get("built_at")) >= timedelta(seconds=cfg.conflate_min_interval)):
         if run_job("conflation", lambda: conflate.run(cfg, conn)) is not None:
             run_job("export", lambda: export.run(cfg, conn))
 
