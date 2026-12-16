@@ -12,7 +12,7 @@
   //  - candidati: se c'erano altri oggetti OSM altrettanto plausibili (alone viola).
   // [chiave, colore, etichetta, descrizione]
   const MATCH = [
-    ["ref", "#065f46", "Trovato Per Codice", "Lo stesso codice PUN è presente su OSM (ref)"],
+    ["ref", "#065f46", "Trovato Per Codice", "OSM riporta gli stessi codici dei punti di ricarica (ref:EU:EVSE)"],
     ["near", "#16a34a", "Trovato Vicino", "Oggetto OSM entro 50 m"],
     ["probable", "#0891b2", "Trovato Probabile", "Tra 50 e 150 m, operatore o prese coerenti"],
     ["shared", "#2563eb", "Condiviso", "Stesso oggetto OSM di un'altra voce PUN (sito con più colonnine)"],
@@ -526,7 +526,7 @@
   }
   const CHANGESET = {
     comment: "Stazioni di ricarica: dati dalla Piattaforma Unica Nazionale (PUN) tramite CSCS",
-    source: "PUN (Piattaforma Unica Nazionale) via All The Places",
+    source: "PUN (Piattaforma Unica Nazionale)",
     hashtags: "#CSCS",
   };
   const tagText = (tags) => Object.entries(tags).map(([k, v]) => `${k}=${v}`).join("\n");
@@ -581,7 +581,7 @@
   const STATES = {
     conflict: { icon: "≠", label: "In conflitto", order: 0 },
     missing: { icon: "+", label: "Manca su OSM", order: 1 },
-    fewer: { icon: "≤", label: "PUN inferiore (compatibile)", order: 2 },
+    fewer: { icon: "≤", label: "Meno nel PUN (compatibile)", order: 2 },
     equiv: { icon: "≈", label: "Equivalente", order: 3 },
     same: { icon: "✓", label: "Uguale", order: 4 },
     osm: { icon: "·", label: "Solo su OSM", order: 5 },
@@ -687,7 +687,7 @@
       <h3>${esc(ptags.operator || otags.operator || otags.name || "Stazione di ricarica")}</h3>
       <div class="badges">${badges(data)}</div>
       <div>${DESC[data.match_type]}${data.distance_m != null ? ` · <b>${NUM.format(data.distance_m)} m</b> di distanza` : ""}</div>
-      ${pun ? `<div>${esc(ptags["addr:street_address"] || "")} ${esc(ptags["addr:city"] || "")} · Codice PUN <code>${esc(pun.ref)}</code></div>` : ""}
+      ${pun ? `<div>${esc(ptags["addr:street_address"] || "")} ${esc(ptags["addr:city"] || "")} · ${ptags.capacity ? `${esc(ptags.capacity)} ${ptags.capacity === "1" ? "punto" : "punti"} di ricarica` : "Stazione PUN"}</div>` : ""}
       <div class="links">${links.join("")}</div>
       ${editors.length ? `<div class="editors">${editors.join("")}</div>` : ""}
       ${table}
@@ -710,7 +710,7 @@
       statusEl.dataset.state = state;
       statusBtn.title = text;
       el.innerHTML = `<div class="state">${esc(text)}</div>
-        <div>Dati PUN${s.pun?.source === "atp" ? " (via All The Places)" : ""}: ${esc(s.pun?.run_id ? fmtDate(s.pun.run_end || s.pun.run_start) : "non caricati")}</div>
+        <div>Dati PUN aggiornati al${s.pun?.source === "atp" ? " (tramite All The Places)" : ""}: ${esc(s.pun?.run_id ? fmtDate(s.pun.run_end || s.pun.run_start) : "non caricati")}</div>
         <div>Dati OSM aggiornati al: ${fmtDate(s.osm?.data_timestamp)}</div>
         <div>Confronto aggiornato ai dati OSM del: ${fmtDate(s.current_as_of || s.conflation?.built_at)}</div>
         <div>Ultimo ricalcolo: ${fmtDate(s.conflation?.built_at)}</div>
