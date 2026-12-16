@@ -159,44 +159,47 @@
   const colorExpr = ["match", ["get", "match_type"], ...MATCH.flatMap(([t, c]) => [t, c]), "#000"];
   const linkColor = ["case", ["get", "alt"], AMB_COLOR, colorExpr];
 
-  // Punta di freccia (verso destra, punta sul bordo destro), colorata con icon-color.
-  // Misure in px CSS a icon-size 1 (immagine a pixelRatio 2).
-  const ARROW = { w: 28, h: 20, notch: 8 }; // la linea termina nella rientranza posteriore
-  const ARROW_SIZE = [13, 0.8, 17, 1.25];   // icon-size: zoom 13 -> 0.8, zoom 17 -> 1.25
-  const ARROW_GAP = 8;                        // distanza della punta dal centro del nodo OSM
-  const arrowScale = (z) => {
-    const [z0, s0, z1, s1] = ARROW_SIZE, t = Math.max(0, Math.min(1, (z - z0) / (z1 - z0)));
-    return s0 + t * (s1 - s0);
-  };
-  function arrowImage() {
-    const w = ARROW.w * 2, h = ARROW.h * 2, c = document.createElement("canvas");
+  // Punta di freccia: triangolo pieno, disegnato in alta risoluzione per ogni colore
+  // (niente SDF, così i bordi restano nitidi). Misure in px CSS a icon-size 1 (zoom 20).
+  const ARROW = { len: 14, wide: 11, ratio: 4 };
+  const ARROW_MIN_PX = 32; // sotto questa lunghezza della linea la punta si nasconde
+  function arrowImage(color) {
+    const r = ARROW.ratio, w = ARROW.len * r, h = ARROW.wide * r, c = document.createElement("canvas");
     c.width = w; c.height = h;
     const g = c.getContext("2d");
-    g.fillStyle = "#000";
+    g.fillStyle = color;
     g.beginPath();
-    g.moveTo(w - 1, h / 2);
-    g.lineTo(1, 1);
-    g.lineTo(ARROW.notch * 2, h / 2);
-    g.lineTo(1, h - 1);
+    g.moveTo(w, h / 2);
+    g.lineTo(0, 0);
+    g.lineTo(0, h);
     g.closePath();
     g.fill();
     return g.getImageData(0, 0, w, h);
   }
 
   map.on("load", () => {
-    map.addImage("arrow", arrowImage(), { sdf: true, pixelRatio: 2 });
+    for (const [t, color] of MATCH) map.addImage("arrow-" + t, arrowImage(color), { pixelRatio: ARROW.ratio });
+    map.addImage("arrow-alt", arrowImage(AMB_COLOR), { pixelRatio: ARROW.ratio });
     for (const id of ["stations", "links", "arrows", "osmpos"]) map.addSource(id, { type: "geojson", data: empty });
 
     // Linea continua PUN → OSM con la punta di freccia sull'oggetto OSM.
     map.addLayer({ id: "links", type: "line", source: "links",
       layout: { "line-cap": "round" },
-      paint: { "line-color": linkColor, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.5, 17, 3.5] } });
+      paint: { "line-color": linkColor, "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.5, 16, 2.5, 20, 3.5] } });
+    // Tutto è calcolato dal motore della mappa a ogni fotogramma, così punta, linea e
+    // nodo restano allineati anche durante lo zoom. La punta tocca il bordo del nodo OSM
+    // e si nasconde quando la linea è troppo corta per contenerla.
+    const zooms = [13, 14, 15, 16, 17, 18, 19, 20, 21, 22];
     map.addLayer({ id: "arrows", type: "symbol", source: "arrows", minzoom: 13,
-      layout: { "icon-image": "arrow", "icon-anchor": "right", "icon-rotate": ["get", "rot"],
-                "icon-rotation-alignment": "map", "icon-allow-overlap": true, "icon-ignore-placement": true,
-                "icon-size": ["interpolate", ["linear"], ["zoom"], ...ARROW_SIZE],
-                "icon-offset": ["get", "off"] },
-      paint: { "icon-color": linkColor } });
+      layout: { "icon-image": ["case", ["get", "alt"], "arrow-alt", ["concat", "arrow-", ["get", "match_type"]]],
+                "icon-anchor": "right", "icon-rotate": ["get", "rot"],
+                "icon-rotation-alignment": "map", "icon-pitch-alignment": "map",
+                "icon-allow-overlap": true, "icon-ignore-placement": true,
+                "icon-size": ["interpolate", ["linear"], ["zoom"], 13, 0.6, 16, 0.8, 20, 1],
+                // distanza punta-centro = raggio + bordo del nodo OSM, in unità dell'icona
+                "icon-offset": ["interpolate", ["linear"], ["zoom"], 13, ["literal", [-12, 0]], 16, ["literal", [-10.6, 0]], 20, ["literal", [-8.5, 0]]] },
+      paint: { "icon-opacity": ["step", ["zoom"], 0,
+        ...zooms.flatMap((z) => [z, ["case", [">=", ["get", "l0"], ARROW_MIN_PX / 2 ** z], 1, 0]])] } });
     // Nodo OSM di arrivo: cerchio bianco bordato del colore dell'abbinamento.
     map.addLayer({ id: "osmpos", type: "circle", source: "osmpos",
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 10, 3.5, 16, 6],
@@ -330,20 +333,13 @@
 
   function addLink(out, id, mtype, from, to, alt) {
     const props = { id, match_type: mtype, alt };
+    out.links.push({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: [from, to] } });
     out.osmpos.push({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: to } });
-    // La punta tocca il bordo del nodo OSM e la linea finisce dentro la punta, così
-    // linea e freccia formano un'unica forma. Se i punti quasi coincidono, niente freccia.
-    const pa = map.project(from), pb = map.project(to);
-    const len = Math.hypot(pb.x - pa.x, pb.y - pa.y), s = arrowScale(map.getZoom());
-    const tip = ARROW_GAP * s, back = tip + (ARROW.w - ARROW.notch) * s - 1;
-    let end = to;
-    if (len > tip + ARROW.w * s + 6) {
-      const k = (len - back) / len;
-      end = map.unproject([pa.x + (pb.x - pa.x) * k, pa.y + (pb.y - pa.y) * k]).toArray();
-      out.arrows.push({ type: "Feature", properties: { ...props, rot: bearing(from, to) - 90, off: [-ARROW_GAP, 0] },
-        geometry: { type: "Point", coordinates: to } });
-    }
-    out.links.push({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: [from, end] } });
+    // l0: lunghezza della linea in pixel a zoom 0 (mondo di 512 px), per nascondere la punta se non ci sta.
+    const pa = maplibregl.MercatorCoordinate.fromLngLat(from), pb = maplibregl.MercatorCoordinate.fromLngLat(to);
+    const l0 = Math.hypot(pb.x - pa.x, pb.y - pa.y) * 512;
+    out.arrows.push({ type: "Feature", properties: { ...props, rot: bearing(from, to) - 90, l0 },
+      geometry: { type: "Point", coordinates: to } });
   }
 
   function render() {
