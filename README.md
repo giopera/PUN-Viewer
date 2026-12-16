@@ -51,10 +51,12 @@ several categories at once (for example "near", "tag conflict" and "ambiguous").
 | `missing` | OSM lacks some tags that PUN has, with no conflicting values. |
 | `conflict` | At least one tag has a different value on both sides: an unrelated operator, a different power output, more sockets or capacity in PUN than on OSM, different opening hours or authentication/payment values. |
 
-A PUN count (capacity, `socket:*`) *lower* than OSM's is not a conflict: the
-ATP export splits a site into one entry per charge point (most report
-`capacity=1`), while OSM usually maps the whole site. For `shared` objects the
-PUN counts of all entries at the site are summed before comparing. The `diff`
+A PUN count (capacity, `socket:*`) *lower* than OSM's is not a conflict
+(`fewer`): PUN may not list every charging point of a site. With the
+All The Places fallback, whose export splits locations, the PUN counts of all
+entries sharing an OSM object are summed before comparing. `ref:EU:EVSE` is
+compatible when OSM names the same charge point, also as a station id in
+another notation (`IT-BEC-EE005658` for `IT*PLN*EE005658*1`). The `diff`
 field gives each differing key as `[pun, osm, state]` with state `missing`,
 `equiv`, `fewer` or `conflict`.
 
