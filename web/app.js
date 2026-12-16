@@ -137,6 +137,20 @@
     transformRequest: (url) => (url.startsWith("https://basemap.invalid/")
       ? { url: new URL("basemap/" + url.slice(24), location.href).href } : undefined),
   });
+  // Se MapTiler rifiuta la richiesta (chiave limitata ad altri domini, quota esaurita),
+  // si torna ai tile vettoriali ufficiali di OpenStreetMap.
+  if (MAPTILER && cfg.fallbackStyleUrl) {
+    let fellBack = false;
+    map.on("error", (e) => {
+      const status = e.error?.status;
+      if (fellBack || map.isStyleLoaded() || !(status >= 400) || !/api\.maptiler\.com/.test(e.error?.url || "")) return;
+      fellBack = true;
+      console.warn("MapTiler non disponibile, uso la mappa di base di OpenStreetMap", status);
+      document.querySelector(".maptiler-logo")?.remove();
+      document.body.classList.remove("has-maptiler");
+      map.setStyle(cfg.fallbackStyleUrl);
+    });
+  }
   map.addControl(new maplibregl.NavigationControl(), "top-right");
   map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: false }), "top-right");
   map.addControl(new maplibregl.ScaleControl(), "bottom-right");
