@@ -128,7 +128,9 @@ curl -s localhost:8080/v1/status | jq
 
 ## Web panel
 
-`web/` is a static page (MapLibre GL, OpenFreeMap basemap) with no build step.
+`web/` is a static page in Italian (MapLibre GL, OpenFreeMap basemap) with no build step.
+It loads data per map tile and caches each tile, so panning or toggling categories only fetches areas not yet loaded.
+Below zoom 12 stations are aggregated into pie charts showing the share of each match type.
 It loads stations for the visible area, colours them by match type, draws a line
 from each PUN position to its OSM position, and shows a side-by-side tag
 comparison with links to OSM, iD and JOSM (including "add in JOSM" with

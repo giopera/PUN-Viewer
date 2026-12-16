@@ -1,39 +1,38 @@
 <!doctype html>
-<html lang="en">
+<html lang="it">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>PUN Viewer · PUN vs OpenStreetMap charging stations</title>
-  <meta name="description" content="Compare Italy's national charging point registry (PUN) with OpenStreetMap.">
+  <title>PUN Viewer · Colonnine PUN e OpenStreetMap a confronto</title>
+  <meta name="description" content="Confronto tra la Piattaforma Unica Nazionale (PUN) dei punti di ricarica e OpenStreetMap.">
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <main id="map"></main>
 
-  <!-- Status: a small dot that expands into the info card. -->
+  <!-- Stato: un pallino che si espande nella scheda informativa. -->
   <section id="status" class="status" data-state="loading">
-    <button id="status-toggle" class="status-toggle" aria-expanded="false" aria-controls="status-body" title="Data status">
+    <button id="status-toggle" class="status-toggle" aria-expanded="false" aria-controls="status-body" title="Stato dei dati">
       <span class="dot"></span><span class="status-label">PUN Viewer</span>
     </button>
     <div id="status-body" class="status-body" hidden>
       <h1>PUN Viewer</h1>
-      <p class="sub">Italy's national charging registry (PUN) compared with OpenStreetMap.</p>
-      <div id="status-details" class="details">Loading…</div>
-      <label class="op">Operator contains <input id="operator" type="search" placeholder="e.g. Enel"></label>
-      <p class="small">Lines join a PUN station to its matched OSM object. Click a point for details and editor links.</p>
-      <p class="small">Data: <a href="https://www.piattaformaunicanazionale.it/">PUN</a> via
+      <p class="sub">I punti di ricarica della Piattaforma Unica Nazionale (PUN) confrontati con OpenStreetMap.</p>
+      <div id="status-details" class="details">Caricamento…</div>
+      <p class="small">Le linee tratteggiate uniscono la posizione PUN a quella dell'oggetto OSM abbinato. Clicca un punto per i dettagli e i link agli editor; clicca un grafico per ingrandire.</p>
+      <p class="small">Dati: <a href="https://www.piattaformaunicanazionale.it/">PUN</a> tramite
         <a href="https://www.alltheplaces.xyz/">All The Places</a>;
-        © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> (ODbL).<br>
-        <a id="dump" href="#">Latest snapshot (.osm.pbf)</a> ·
-        <a href="https://github.com/giopera/PUN-Viewer">Source</a></p>
+        © <a href="https://www.openstreetmap.org/copyright">contributori di OpenStreetMap</a> (ODbL).<br>
+        <a id="dump" href="#">Ultima esportazione (.osm.pbf)</a> ·
+        <a href="https://github.com/giopera/PUN-Viewer">Codice sorgente</a></p>
     </div>
   </section>
 
-  <!-- Legend: click a name to show or hide that category. -->
-  <section id="legend" class="legend" aria-label="Legend"></section>
+  <!-- Legenda: clic su un nome per mostrare o nascondere la categoria. -->
+  <section id="legend" class="legend" aria-label="Legenda"></section>
 
-  <div id="loading" hidden>Loading…</div>
+  <div id="loading" hidden>Caricamento…</div>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="config.js"></script>
   <script src="app.js"></script>

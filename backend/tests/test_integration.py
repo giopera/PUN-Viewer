@@ -70,6 +70,8 @@ def test_conflation_and_api(conn, tmp_path):
         r = client.get("/v1/stations", params={"bbox": "6,35,19,48", "limit": 2})
         assert r.json()["clustered"] is True
         assert sum(f["properties"]["count"] for f in r.json()["features"]) == 4
+        coarse = client.get("/v1/stations", params={"bbox": "6,35,19,48", "limit": 2, "grid": 1}).json()
+        assert len(coarse["features"]) <= 2 and sum(f["properties"]["count"] for f in coarse["features"]) == 4
         d = client.get("/v1/stations/pun:A").json()["properties"]
         assert d["match_type"] == "exact" and d["osm"]["id"] == 1 and d["distance_m"] < 10
         assert client.get("/v1/stats").json()["counts"]["pun_only"] == 1

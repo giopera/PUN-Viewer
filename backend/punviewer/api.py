@@ -116,6 +116,7 @@ async def stations(
     operator: Annotated[str | None, Query(description="case-insensitive substring of the PUN or OSM operator")] = None,
     limit: Annotated[int, Query(ge=1, le=20000)] = 4000,
     cluster: Annotated[bool, Query(description="return clusters when more than `limit` features match")] = True,
+    grid: Annotated[int, Query(ge=1, le=256, description="clusters: number of grid cells across the bbox")] = 48,
 ):
     """Stations in a bounding box, as GeoJSON. Uses the GiST index on the display point."""
     minx, miny, maxx, maxy = _parse_bbox(bbox)
@@ -139,8 +140,9 @@ async def stations(
             FROM result WHERE {where} LIMIT %s""", params + [limit + 1])
         rows = await cur.fetchall()
         if len(rows) > limit and cluster:
-            # Too many points for the client: aggregate on a grid (~48 cells across the view).
-            cell = max((maxx - minx), (maxy - miny)) / 48
+            # Too many points for the client: aggregate on a grid (`grid` cells across the bbox).
+            # Cells are anchored at 0,0, so adjacent tiles requested separately line up.
+            cell = max((maxx - minx), (maxy - miny)) / grid
             cur = await conn.execute(f"""
                 SELECT ST_X(c), ST_Y(c), n, counts FROM (
                     SELECT ST_Centroid(ST_Collect(geom)) AS c, sum(k)::int AS n,
