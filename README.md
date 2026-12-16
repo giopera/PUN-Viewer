@@ -33,9 +33,10 @@ scraper run, for example), the previous PUN snapshot is kept and `/v1/status` sh
 | `ref` | The OSM object carries the PUN reference (`ref:PUN`, `ref:pun`, `pun:ref`). |
 | `exact` | Within 50 m, and the operator or sockets agree. |
 | `near` | Within 50 m, but OSM has no operator or sockets to compare. |
-| `conflict` | Within 50 m, but the operator or sockets disagree. |
+| `conflict` | Within 50 m, but the operator disagrees (or, when OSM has no operator, the sockets disagree). Socket differences with a matching operator only appear in the tag diff. |
 | `probable` | 50 to 150 m apart, and the attributes agree. |
 | `ambiguous` | Several OSM objects are equally good candidates. The best one is assigned and the others are listed. |
+| `shared` | Within 50 m of an OSM object that is already matched to another PUN station with a compatible operator. OSM maps several PUN locations (for example, separate columns at one car park) as one feature. |
 | `pun_only` | Nothing suitable on OSM, so the station is **missing from OSM**. The nearest candidates are listed as hints. |
 | `osm_only` | On OSM, with no PUN station assigned. It may be private, closed, or simply not registered in PUN. |
 
@@ -54,7 +55,7 @@ All endpoints are read-only and return JSON with ETag caching and gzip.
 | --- | --- |
 | `GET /v1/stations?bbox=minLon,minLat,maxLon,maxLat` | GeoJSON for a bounding box. Optional parameters: `types=pun_only,conflict`, `operator=enel`, `limit` (default 4000). When more stations match than `limit`, it returns grid clusters with per-type counts instead. |
 | `GET /v1/stations/{id}` | Full record: PUN and OSM tags, both positions, distance, score, tag differences, other candidates. Ids look like `pun:<ref>` or `osm:n123`. |
-| `GET /v1/stats?by=match_type\|region\|operator` | Counts. |
+| `GET /v1/stats?by=match_type\|region\|operator` | Counts per match type, or per match type within each province (`region` groups by the PUN `addr:state`) or operator. |
 | `GET /v1/status` | Data freshness: ATP run, OSM data timestamp, last rebuild, errors and warnings. |
 | `GET /v1/dumps/latest.osm.pbf` | The latest result as an OSM PBF file: one node per station with `pun:*`, `osm:*` and `match:*` tags. It opens in JOSM and QGIS. The last 14 snapshots are kept on disk. |
 | `GET /docs` | Interactive OpenAPI documentation. |

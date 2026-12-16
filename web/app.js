@@ -12,6 +12,7 @@
     ["near", "#65a30d", "Close, OSM lacks details"],
     ["probable", "#0891b2", "50–150 m, attributes agree"],
     ["ambiguous", "#9333ea", "Several OSM candidates"],
+    ["shared", "#0d9488", "Shares an OSM station with another PUN entry"],
     ["conflict", "#ea580c", "Close, attributes disagree"],
     ["pun_only", "#dc2626", "Missing from OSM"],
     ["osm_only", "#64748b", "On OSM, not in PUN"],
@@ -65,6 +66,8 @@
     map.addSource("links", { type: "geojson", data: empty });
     map.addSource("osmpos", { type: "geojson", data: empty });
     map.addSource("clusters", { type: "geojson", data: empty });
+    // Labels use their own source: if glyphs fail to load, the circles still render.
+    map.addSource("cluster-labels", { type: "geojson", data: empty });
 
     map.addLayer({ id: "links", type: "line", source: "links",
       paint: { "line-color": colorExpr, "line-width": 2, "line-dasharray": [2, 1.5], "line-opacity": 0.8 } });
@@ -77,11 +80,14 @@
       } });
     map.addLayer({ id: "clusters", type: "circle", source: "clusters",
       paint: {
-        "circle-radius": ["interpolate", ["linear"], ["get", "count"], 1, 8, 100, 16, 2000, 30],
-        "circle-color": ["case", [">", ["coalesce", ["get", "pun_only"], 0], ["*", 0.5, ["get", "count"]]], "#dc2626", "#2563eb"],
+        "circle-radius": ["interpolate", ["linear"], ["to-number", ["get", "count"], 1], 1, 6, 100, 12, 2000, 22],
+        // Red when most stations in the cluster are missing from OSM.
+        "circle-color": ["case",
+          [">", ["to-number", ["get", "pun_only"], 0], ["*", 0.5, ["to-number", ["get", "count"], 1]]],
+          "#dc2626", "#2563eb"],
         "circle-opacity": 0.75, "circle-stroke-width": 2, "circle-stroke-color": "#fff",
       } });
-    map.addLayer({ id: "cluster-count", type: "symbol", source: "clusters",
+    map.addLayer({ id: "cluster-count", type: "symbol", source: "cluster-labels",
       layout: { "text-field": ["to-string", ["get", "count"]], "text-size": 11, "text-font": ["Noto Sans Bold"] },
       paint: { "text-color": "#fff" } });
 
@@ -137,10 +143,12 @@
         ...f, properties: { count: f.properties.count, ...f.properties.counts },
       }));
       map.getSource("clusters").setData({ type: "FeatureCollection", features: feats });
+      map.getSource("cluster-labels").setData({ type: "FeatureCollection", features: feats });
       for (const s of ["stations", "links", "osmpos"]) map.getSource(s).setData(empty);
       return;
     }
     map.getSource("clusters").setData(empty);
+    map.getSource("cluster-labels").setData(empty);
     const links = [], osmpos = [];
     for (const f of fc.features) {
       const p = f.properties;

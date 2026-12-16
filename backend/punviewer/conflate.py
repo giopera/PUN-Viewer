@@ -8,6 +8,8 @@ near       within NEAR_RADIUS_M, attributes not comparable (OSM lacks them).
 conflict   within NEAR_RADIUS_M, but operator and/or sockets disagree.
 probable   between NEAR_RADIUS_M and MATCH_RADIUS_M, attributes agree.
 ambiguous  two OSM candidates score almost the same; best one assigned.
+shared     close to an OSM object already matched to another PUN station of a
+           compatible operator: OSM maps several PUN locations as one feature.
 pun_only   no suitable OSM object: missing from OSM.
 osm_only   OSM object with no PUN station assigned.
 """
@@ -38,16 +40,17 @@ _LEGAL = re.compile(r"\b(s\.?\s?p\.?\s?a|s\.?\s?r\.?\s?l\.?\s?s?|s\.?\s?a\.?\s?s
 # Aliases between the legal names in PUN and the names mappers use in OSM.
 ALIASES = {
     "enelx": ["enel x", "enel x way", "enelxway", "enel", "enx", "enel x way italia", "enel x mobility"],
-    "becharge": ["be charge", "bec", "becharge", "plenitude", "eni plenitude", "plenitude on the road", "eniplenitude"],
+    "becharge": ["be charge", "bec", "becharge", "plenitude", "eni plenitude", "plenitude on the road", "eniplenitude", "eni"],
     "a2a": ["a2a", "a2a e mobility", "a2a energia", "a2a emobility"],
     "repower": ["repower"],
-    "ewiva": ["ewiva"],
+    "ewiva": ["ewiva", "evviva"],
     "neogy": ["neogy"],
     "duferco": ["duferco", "duferco mobility", "duferco energia", "d mobility"],
     "free to x": ["free to x", "freetox", "free to x autostrade"],
     "ionity": ["ionity"],
     "tesla": ["tesla", "tesla supercharger", "tesla motors"],
     "atlante": ["atlante"],
+    "a22": ["a22", "autostrada del brennero"],
     "electra": ["electra"],
     "hera": ["hera", "hera comm", "heracomm"],
     "iren": ["iren", "iren mercato"],
@@ -194,8 +197,14 @@ def score_pair(dist: float, op: float | None, sock: float | None, ref: bool, kin
 def classify(c: Cand, near: float, ambiguous: bool) -> str | None:
     if c.ref:
         return "ref"
-    agree = (c.op is not None and c.op >= 0.5) or (c.sock is not None and c.sock > 0 and (c.op is None or c.op >= 0.5))
-    disagree = (c.op is not None and c.op < 0.3) or (c.sock is not None and c.sock == 0)
+    # The operator is the strongest signal. Sockets only decide when OSM has
+    # no operator: socket tagging on OSM is often incomplete, so a socket
+    # mismatch with a matching operator is reported as a tag diff, not a conflict.
+    if c.op is not None:
+        agree, disagree = c.op >= 0.5, c.op < 0.3
+    else:
+        agree = c.sock is not None and c.sock > 0
+        disagree = c.sock is not None and c.sock == 0
     if c.dist <= near:
         if ambiguous:
             return "ambiguous"
@@ -241,7 +250,8 @@ def run(cfg: Config, conn: psycopg.Connection) -> dict:
         if c.pun in used_pun or c.osm in used_osm:
             continue
         others = [o for o in by_pun[c.pun] if o is not c and o.osm not in used_osm]
-        amb = any(abs(o.score - c.score) < 0.05 and o.dist <= cfg.near_radius_m for o in others) and not c.ref
+        amb = not c.ref and any(abs(o.score - c.score) < 0.02 and o.dist <= cfg.near_radius_m
+                                and osm[o.osm][1] == osm[c.osm][1] for o in others)
         mtype = classify(c, cfg.near_radius_m, amb)
         if mtype is None:
             continue
@@ -264,6 +274,21 @@ def run(cfg: Config, conn: psycopg.Connection) -> dict:
                  for o in sorted(others, key=lambda o: -o.score)[:5]] or None
         add((f"pun:{c.pun}", mtype, plon, plat, c.pun, plon, plat, ptags, c.osm[0], c.osm[1], ver, olon, olat, otags,
              round(c.dist, 1), c.score, tag_diff(ptags, otags), cands))
+    # PUN stations sharing an already matched OSM object.
+    shared: dict[str, Cand] = {}
+    for ref, cs in by_pun.items():
+        if ref in used_pun:
+            continue
+        for c in sorted(cs, key=lambda c: c.dist):
+            if c.osm in used_osm and c.dist <= cfg.near_radius_m and not (c.op is not None and c.op < 0.3):
+                shared[ref] = c
+                break
+    for ref, c in shared.items():
+        plon, plat, ptags = pun[ref]
+        ver, kind, olon, olat, otags = osm[c.osm]
+        add((f"pun:{ref}", "shared", plon, plat, ref, plon, plat, ptags, c.osm[0], c.osm[1], ver, olon, olat, otags,
+             round(c.dist, 1), c.score, tag_diff(ptags, otags), None))
+        used_pun.add(ref)
     for ref, (plon, plat, ptags) in pun.items():
         if ref in used_pun:
             continue

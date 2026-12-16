@@ -12,7 +12,9 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
-from psycopg_pool import AsyncConnectionPool
+import psycopg
+from fastapi.responses import JSONResponse
+from psycopg_pool import AsyncConnectionPool, PoolTimeout
 
 from . import __version__, db
 from .config import load
@@ -20,7 +22,7 @@ from .config import load
 log = logging.getLogger(__name__)
 cfg = load()
 
-MATCH_TYPES = ("ref", "exact", "near", "probable", "conflict", "ambiguous", "pun_only", "osm_only")
+MATCH_TYPES = ("ref", "exact", "near", "probable", "conflict", "ambiguous", "shared", "pun_only", "osm_only")
 SUMMARY_KEYS = ("operator", "charging_station:output", "capacity", "name", "network", "brand")
 
 
@@ -30,8 +32,10 @@ async def lifespan(app: FastAPI):
     conn = db.connect(cfg.database_url, retries=10**6)
     db.migrate(conn)
     conn.close()
+    # check_connection drops connections broken by a database restart.
     pool = AsyncConnectionPool(cfg.database_url, min_size=1, max_size=10, open=False,
-                               kwargs={"autocommit": True})
+                               kwargs={"autocommit": True, "connect_timeout": 5}, timeout=5,
+                               check=AsyncConnectionPool.check_connection, reconnect_timeout=0)
     await pool.open()
     app.state.pool = pool
     yield
@@ -90,6 +94,13 @@ def _summary(tags: dict | None) -> dict | None:
     return {k: tags[k] for k in SUMMARY_KEYS if k in tags}
 
 
+@app.exception_handler(PoolTimeout)
+@app.exception_handler(psycopg.OperationalError)
+async def db_unavailable(request: Request, exc: Exception):
+    return JSONResponse({"detail": "database temporarily unavailable"}, status_code=503,
+                        headers={"Retry-After": "30"})
+
+
 @app.get("/", include_in_schema=False)
 async def root():
     return {"name": "PUN Viewer API", "version": __version__, "docs": "/docs",
@@ -132,7 +143,7 @@ async def stations(
             cell = max((maxx - minx), (maxy - miny)) / 48
             cur = await conn.execute(f"""
                 SELECT ST_X(c), ST_Y(c), n, counts FROM (
-                    SELECT ST_Centroid(ST_Collect(geom)) AS c, count(*) AS n,
+                    SELECT ST_Centroid(ST_Collect(geom)) AS c, sum(k)::int AS n,
                            jsonb_object_agg(match_type, k) AS counts
                     FROM (SELECT ST_SnapToGrid(geom, %s) AS cellg, match_type, count(*) AS k, ST_Collect(geom) AS geom
                           FROM result WHERE {where} GROUP BY 1, 2) s
@@ -199,8 +210,8 @@ async def stats(request: Request, response: Response,
             cur = await conn.execute("SELECT match_type, count(*) FROM result GROUP BY 1 ORDER BY 2 DESC")
             return {"generation": gen, "by": by, "counts": {k: v for k, v in await cur.fetchall()}}
         key = "pun_tags->>'addr:state'" if by == "region" else "pun_tags->>'operator'"
-        cur = await conn.execute(f"""SELECT {key} AS k, jsonb_object_agg(match_type, n), sum(n)::int FROM
-                                     (SELECT {key}, match_type, count(*) n FROM result WHERE pun_ref IS NOT NULL
+        cur = await conn.execute(f"""SELECT k, jsonb_object_agg(match_type, n), sum(n)::int FROM
+                                     (SELECT {key} AS k, match_type, count(*) n FROM result WHERE pun_ref IS NOT NULL
                                       GROUP BY 1, 2) s GROUP BY 1 ORDER BY 3 DESC LIMIT 200""")
         return {"generation": gen, "by": by,
                 "rows": [{"key": k, "total": t, "counts": c} for k, c, t in await cur.fetchall()]}

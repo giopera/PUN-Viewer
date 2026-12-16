@@ -73,6 +73,8 @@ def test_conflation_and_api(conn, tmp_path):
         d = client.get("/v1/stations/pun:A").json()["properties"]
         assert d["match_type"] == "exact" and d["osm"]["id"] == 1 and d["distance_m"] < 10
         assert client.get("/v1/stats").json()["counts"]["pun_only"] == 1
+        rows = client.get("/v1/stats", params={"by": "operator"}).json()["rows"]
+        assert sum(r["total"] for r in rows) == 3
         assert client.get("/v1/status").json()["conflation"]["generation"] == 1
         assert client.get("/v1/stations", params={"bbox": "bad"}).status_code == 400
         assert client.get("/v1/dumps/latest.osm.pbf").status_code == 200

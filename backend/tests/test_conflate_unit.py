@@ -40,6 +40,8 @@ def test_classify():
     assert classify(_c(10, op=1.0), 50, False) == "exact"
     assert classify(_c(10), 50, False) == "near"
     assert classify(_c(10, op=0.0), 50, False) == "conflict"
+    assert classify(_c(10, op=1.0, sock=0.0), 50, False) == "exact"
+    assert classify(_c(10, sock=0.0), 50, False) == "conflict"
     assert classify(_c(10, op=1.0), 50, True) == "ambiguous"
     assert classify(_c(120, op=1.0, sock=1.0), 50, False) == "probable"
     assert classify(_c(120), 50, False) is None
