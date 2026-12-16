@@ -158,6 +158,7 @@ a { color: #2563eb; }
 
 /* ---------- pulsanti editor */
 .popup .editors { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.popup a.ed { text-decoration: none; display: inline-block; }
 .popup .ed { font: inherit; font-size: 12px; padding: 4px 10px; border-radius: 14px; border: 1px solid #cbd5e1; background: #f8fafc;
   color: var(--fg); cursor: pointer; }
 .popup .ed:hover { background: #eef2f7; }

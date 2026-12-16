@@ -555,8 +555,14 @@
     if (!b) return;
     e.preventDefault();
     if (b.dataset.copy != null) {
-      try { await navigator.clipboard.writeText(b.dataset.copy); flash(b, "Copiati ✓"); }
-      catch (err) { flash(b, "Copia non riuscita"); }
+      // Prima copia (la pagina deve avere il focus), poi apri iD in una nuova scheda.
+      let ok = true;
+      try { await navigator.clipboard.writeText(b.dataset.copy); } catch (err) { ok = false; }
+      if (b.dataset.open) {
+        const win = window.open(b.dataset.open, "_blank");
+        if (win) win.opener = null; else location.href = b.dataset.open;
+      }
+      flash(b, ok ? (b.dataset.open ? "Tag copiati: incollali in iD ✓" : "Copiati ✓") : "Copia dei tag non riuscita");
       return;
     }
     const o = JSON.parse(b.dataset.josm);
@@ -659,15 +665,18 @@
       if (pun && !otags["ref:PUN"]) missing["ref:PUN"] = pun.ref;
       const n = Object.keys(missing).length;
       links.push(`<a href="${osm.url}" target="_blank" rel="noopener">OSM ${t}/${osm.id}</a>`);
-      links.push(`<a href="https://www.openstreetmap.org/edit?editor=id&${t}=${osm.id}#${idHash({})}" target="_blank" rel="noopener">Modifica in iD</a>`);
+      const idUrl = `https://www.openstreetmap.org/edit?editor=id&${t}=${osm.id}#${idHash({})}`;
       editors.push(`<button type="button" class="ed" data-josm="${attr({ lat: osm.lat, lon: osm.lon, select: `${t}${osm.id}`,
         addtags: n ? josmTagParam(missing) : "" })}">${n ? `JOSM: aggiungi ${n} tag mancanti` : "Apri in JOSM"}</button>`);
-      if (n) editors.push(`<button type="button" class="ed" data-copy="${esc(tagText(missing))}" title="Da incollare nella vista testo dei tag di iD">Copia tag mancanti</button>`);
+      editors.push(n
+        ? `<button type="button" class="ed" data-open="${esc(idUrl)}" data-copy="${esc(tagText(missing))}" title="Apre iD e copia i tag mancanti, da incollare nella vista testo dei tag">iD: aggiungi ${n} tag mancanti</button>`
+        : `<a class="ed" href="${esc(idUrl)}" target="_blank" rel="noopener">Modifica in iD</a>`);
     } else if (pun) {
       const tags = proposedTags(pun.tags, pun.ref);
-      links.push(`<a href="https://www.openstreetmap.org/edit?editor=id#${idHash({ map: `20/${lat}/${lon}` })}" target="_blank" rel="noopener">Aggiungi in iD</a>`);
+
       editors.push(`<button type="button" class="ed primary" data-josm="${attr({ lat, lon, addNode: josmTagParam(tags) })}">Aggiungi in JOSM con tutti i tag</button>`);
-      editors.push(`<button type="button" class="ed" data-copy="${esc(tagText(tags))}" title="Da incollare nella vista testo dei tag di iD">Copia tag per iD</button>`);
+      editors.push(`<button type="button" class="ed" data-open="${esc(`https://www.openstreetmap.org/edit?editor=id#${idHash({ map: `20/${lat}/${lon}` })}`)}"
+        data-copy="${esc(tagText(tags))}" title="Apre iD sul punto e copia i tag: aggiungi un punto e incollali nella vista testo dei tag">Aggiungi in iD con tutti i tag</button>`);
     } else {
       links.push(`<a href="https://www.openstreetmap.org/edit?editor=id#map=20/${lat}/${lon}" target="_blank" rel="noopener">Modifica in iD</a>`);
     }
