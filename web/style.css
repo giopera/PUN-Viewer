@@ -119,3 +119,39 @@ a { color: #2563eb; }
   .lg-title { padding-top: 2px; }
   .lg-title:not(:first-child) { margin-top: 2px; padding-top: 3px; }
 }
+
+/* ---------- legenda richiudibile */
+.legend { padding: 0; }
+.legend-toggle { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 10px 6px 10px; border: 0; background: none;
+  font: inherit; font-weight: 700; color: var(--fg); cursor: pointer; border-radius: 8px; }
+.legend-toggle:hover { background: rgba(0,0,0,.04); }
+.legend-toggle .chev { margin-left: auto; width: 7px; height: 7px; border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted);
+  transform: rotate(45deg); margin-top: -3px; transition: transform .15s; }
+.legend-toggle[aria-expanded="false"] .chev { transform: rotate(-135deg); margin-top: 3px; }
+.lg-filtered { font-size: 10.5px; font-weight: 600; color: #fff; background: #2563eb; border-radius: 8px; padding: 0 6px; }
+.legend-body { padding: 0 4px 6px; border-top: 1px solid var(--line); }
+.legend-body .lg-title:first-child { padding-top: 6px; }
+
+/* ---------- pannello dettagli (telefoni) */
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; max-height: 62vh; background: #fff;
+  border-radius: 14px 14px 0 0; box-shadow: 0 -2px 12px rgba(0,0,0,.25); display: flex; flex-direction: column; }
+.sheet[hidden] { display: none; }
+.sheet-close { position: absolute; top: 6px; right: 8px; width: 34px; height: 34px; border: 0; border-radius: 17px;
+  background: #f1f5f9; font-size: 22px; line-height: 1; cursor: pointer; color: var(--fg); }
+.sheet-body { overflow: auto; padding: 14px 14px calc(14px + env(safe-area-inset-bottom)); -webkit-overflow-scrolling: touch; }
+.sheet-body .popup h3 { padding-right: 40px; }
+
+/* ---------- telefoni */
+@media (max-width: 640px) {
+  html, body { font-size: 14px; }
+  .status { max-width: calc(100vw - 64px); }
+  .status-body { max-height: calc(100vh - 160px); }
+  .legend { left: 8px; bottom: 34px; max-width: calc(100vw - 16px); }
+  .has-maptiler .legend { bottom: 40px; }
+  .lg-item { padding-top: 5px; padding-bottom: 5px; } /* bersagli più comodi al tocco */
+  .lg-item .tip { display: none !important; }
+  .maplibregl-ctrl-scale { display: none; }
+  .maplibregl-ctrl-attrib { font-size: 10px; }
+  .diff-table th, .diff-table td { font-size: 12px; }
+  .popup .links a { display: inline-block; padding: 4px 0; }
+}

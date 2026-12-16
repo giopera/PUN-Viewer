@@ -30,7 +30,18 @@
   </section>
 
   <!-- Legenda: clic su un nome per mostrare o nascondere la categoria. -->
-  <section id="legend" class="legend" aria-label="Legenda"></section>
+  <section class="legend" aria-label="Legenda">
+    <button id="legend-toggle" class="legend-toggle" type="button" aria-expanded="true" aria-controls="legend">
+      <span>Legenda</span><span class="lg-filtered" hidden>filtri attivi</span><span class="chev" aria-hidden="true"></span>
+    </button>
+    <div id="legend" class="legend-body"></div>
+  </section>
+
+  <!-- Su schermi piccoli i dettagli della stazione si aprono in un pannello dal basso. -->
+  <section id="sheet" class="sheet" hidden aria-label="Dettagli stazione">
+    <button id="sheet-close" class="sheet-close" type="button" aria-label="Chiudi">×</button>
+    <div id="sheet-body" class="sheet-body"></div>
+  </section>
 
   <div id="loading" hidden>Caricamento…</div>
   <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>

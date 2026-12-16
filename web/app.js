@@ -92,6 +92,21 @@
       legendEl.appendChild(btn);
     }
   }
+  // Legenda richiudibile: chiusa di default sugli schermi piccoli.
+  const MOBILE = window.matchMedia("(max-width: 640px)");
+  const HOVER = window.matchMedia("(hover: hover)");
+  const legendToggle = document.getElementById("legend-toggle");
+  function setLegendOpen(open) {
+    legendEl.hidden = !open;
+    legendToggle.setAttribute("aria-expanded", String(open));
+  }
+  legendToggle.addEventListener("click", () => setLegendOpen(legendEl.hidden));
+  setLegendOpen(!MOBILE.matches);
+  const updateFilteredBadge = () =>
+    (legendToggle.querySelector(".lg-filtered").hidden = ALL_KEYS.every((k) => enabled.has(k)));
+  legendEl.addEventListener("click", () => setTimeout(updateFilteredBadge));
+  updateFilteredBadge();
+
   legendGroup("Abbinamento", "m:", MATCH, (t, c) => `<span class="swatch" style="background:${c}"></span>`);
   legendGroup("Tag", "t:", TAGS, (t, c) =>
     `<span class="swatch ring${t === "none" ? " none" : ""}" style="border-color:${t === "ok" ? "#4ade80" : c}"></span>`);
@@ -107,7 +122,10 @@
   }
   statusBtn.addEventListener("click", () => setOpen(statusBody.hidden));
   document.addEventListener("keydown", (e) => e.key === "Escape" && setOpen(false));
-  document.getElementById("map").addEventListener("pointerdown", () => setOpen(false));
+  document.getElementById("map").addEventListener("pointerdown", () => {
+    setOpen(false);
+    if (MOBILE.matches) setLegendOpen(false);
+  });
   document.getElementById("dump").href = `${API}/v1/dumps/latest.osm.pbf`;
 
   // ---------------------------------------------------------------- mappa
@@ -430,12 +448,13 @@
         hoverPopup?.remove();
         map.easeTo({ center, zoom: Math.min(map.getZoom() + 2, 16) });
       });
-      el.addEventListener("mouseenter", () => {
+      el.addEventListener("pointerenter", (e) => {
+        if (e.pointerType !== "mouse" || !HOVER.matches) return; // al tocco: solo ingrandimento
         hoverPopup?.remove();
         hoverPopup = new maplibregl.Popup({ closeButton: false, offset: el.offsetWidth / 2 + 4, className: "pie-popup" })
           .setLngLat(center).setHTML(pieDetails(counts, c.tags, c.amb, total)).addTo(map);
       });
-      el.addEventListener("mouseleave", () => { hoverPopup?.remove(); hoverPopup = null; });
+      el.addEventListener("pointerleave", () => { hoverPopup?.remove(); hoverPopup = null; });
       markers.set(sig, new maplibregl.Marker({ element: el }).setLngLat(center).addTo(map));
     }
     for (const [sig, m] of markers) {
@@ -549,8 +568,23 @@
     return out.join(" ");
   }
 
+  // Pannello dal basso per i telefoni: stessa interfaccia minima di un Popup.
+  const sheetEl = document.getElementById("sheet"), sheetBody = document.getElementById("sheet-body");
+  const closeSheet = () => { sheetEl.hidden = true; sheetBody.innerHTML = ""; };
+  document.getElementById("sheet-close").addEventListener("click", closeSheet);
+  document.addEventListener("keydown", (e) => e.key === "Escape" && closeSheet());
+  map.on("movestart", (e) => { if (e.originalEvent) closeSheet(); });
+  function openSheet(lngLat) {
+    sheetEl.hidden = false;
+    // Sposta la mappa perché la stazione resti visibile sopra il pannello.
+    // (il pannello occupa al massimo il 62% dell'altezza: la stazione va al centro della parte libera)
+    map.easeTo({ center: lngLat, offset: [0, -map.getContainer().clientHeight * 0.31], duration: 300 });
+    return { setHTML(h) { sheetBody.innerHTML = h; sheetBody.scrollTop = 0; return this; } };
+  }
+
   async function openPopup(id, lngLat) {
-    const popup = new maplibregl.Popup({ maxWidth: "540px" }).setLngLat(lngLat).setHTML("Caricamento…").addTo(map);
+    const popup = MOBILE.matches ? openSheet(lngLat).setHTML("Caricamento…")
+      : new maplibregl.Popup({ maxWidth: "540px" }).setLngLat(lngLat).setHTML("Caricamento…").addTo(map);
     let data;
     try {
       const res = await fetch(`${API}/v1/stations/${encodeURIComponent(id)}`);
