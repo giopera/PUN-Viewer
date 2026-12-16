@@ -140,6 +140,13 @@ def step(cfg: Config, conn: psycopg.Connection, backoff: Backoff) -> bool:
     if stale_model or (dirty and not busy and _age(cstate.get("built_at")) >= timedelta(seconds=cfg.conflate_min_interval)):
         if run_job("conflation", lambda: conflate.run(cfg, conn)) is not None:
             run_job("export", lambda: export.run(cfg, conn))
+    elif db.get_state(conn, "error.export") is not None:
+        # A failed export is retried (with backoff) even if nothing changed,
+        # so an update that fixes it takes effect without waiting for new data.
+        conn.commit()
+        run_job("export", lambda: export.run(cfg, conn))
+    else:
+        conn.commit()
 
     with conn.transaction():
         db.set_state(conn, "updater.heartbeat", datetime.now(timezone.utc).isoformat())
