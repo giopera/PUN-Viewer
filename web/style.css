@@ -106,10 +106,16 @@ a { color: #2563eb; }
 .lg-item .swatch.plain { background: #94a3b8; }
 .pie-details .sw.ring { background: #f8fafc; border: 2px solid; }
 .pie-details tr.sep td { border-top: 1px solid var(--line); padding: 0; height: 3px; }
-.legend { max-height: calc(100vh - 60px); overflow: auto; }
 
 /* ---------- logo MapTiler (piano gratuito), in basso a sinistra sotto la legenda */
 .maptiler-logo { position: absolute; left: 10px; bottom: 8px; z-index: 2; line-height: 0; }
 .maptiler-logo img { height: 22px; width: auto; }
-.has-maptiler .legend { bottom: 40px; max-height: calc(100vh - 90px); }
+.has-maptiler .legend { bottom: 40px; }
 .sub.full-name { margin: 0; font-weight: 600; color: var(--fg); }
+/* Niente overflow sulla legenda: i suggerimenti escono a destra e creerebbero una barra
+   di scorrimento. Sugli schermi bassi la legenda diventa più compatta. */
+@media (max-height: 560px) {
+  .lg-item { padding-top: 1px; padding-bottom: 1px; }
+  .lg-title { padding-top: 2px; }
+  .lg-title:not(:first-child) { margin-top: 2px; padding-top: 3px; }
+}
