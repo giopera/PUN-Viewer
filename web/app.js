@@ -520,6 +520,7 @@
     const out = { amenity: "charging_station" };
     for (const [k, v] of Object.entries(ptags || {})) {
       if (k.startsWith("addr:") || k.startsWith("@") || k === "ref" || v == null || v === "") continue;
+      if (String(v).length > 255) continue; // limite OSM: liste EVSE troppo lunghe vanno divise a mano
       out[k] = String(v);
     }
     return out;
@@ -661,7 +662,8 @@
     if (osm) {
       const t = OSM_TYPE[osm.type];
       // Solo i tag che mancano su OSM: i valori in conflitto vanno controllati a mano.
-      const missing = Object.fromEntries(Object.entries(diff).filter(([, d]) => d[2] === "missing").map(([k, d]) => [k, String(d[0])]));
+      const missing = Object.fromEntries(Object.entries(diff)
+        .filter(([, d]) => d[2] === "missing" && String(d[0]).length <= 255).map(([k, d]) => [k, String(d[0])]));
       const n = Object.keys(missing).length;
       links.push(`<a href="${osm.url}" target="_blank" rel="noopener">OSM ${t}/${osm.id}</a>`);
       const idUrl = `https://www.openstreetmap.org/edit?editor=id&${t}=${osm.id}#${idHash({})}`;

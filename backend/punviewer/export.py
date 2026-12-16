@@ -16,8 +16,35 @@ from .config import Config
 log = logging.getLogger(__name__)
 
 
+MAX_VALUE = 255  # OSM limit for tag values (libosmium refuses longer ones)
+
+
+def _fit(key: str, value: str) -> dict:
+    """Split a long value (e.g. many ref:EU:EVSE ids) over key, key:2, key:3...
+
+    Lists are cut at ';' so no id is broken; anything else is truncated.
+    """
+    if len(value) <= MAX_VALUE:
+        return {key: value}
+    if ";" not in value:
+        return {key: value[:MAX_VALUE - 1] + "…"}
+    out, chunk, n = {}, "", 1
+    for item in value.split(";"):
+        cand = f"{chunk};{item}" if chunk else item
+        if len(cand) > MAX_VALUE and chunk:
+            out[key if n == 1 else f"{key}:{n}"] = chunk
+            n, chunk = n + 1, item[:MAX_VALUE]
+        else:
+            chunk = cand[:MAX_VALUE]
+    out[key if n == 1 else f"{key}:{n}"] = chunk
+    return out
+
+
 def _prefixed(prefix: str, tags: dict | None) -> dict:
-    return {f"{prefix}:{k}": str(v) for k, v in (tags or {}).items()}
+    out: dict[str, str] = {}
+    for k, v in (tags or {}).items():
+        out.update(_fit(f"{prefix}:{k}", str(v)))
+    return out
 
 
 def run(cfg: Config, conn: psycopg.Connection) -> Path:
