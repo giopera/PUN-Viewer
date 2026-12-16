@@ -15,7 +15,7 @@ from .config import Config
 log = logging.getLogger(__name__)
 
 # ATP bookkeeping keys we do not need to keep.
-_DROP = {"@source_uri", "@spider", "amenity"}
+_DROP = {"@source_uri", "@spider"}
 
 
 def spider_url(latest: dict, spider: str) -> str:

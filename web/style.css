@@ -44,7 +44,7 @@ a { color: #2563eb; }
   padding: 3px 10px; border-radius: 12px; font-size: 12px; }
 
 /* ---------- popups */
-.maplibregl-popup-content { max-width: 440px; max-height: 60vh; overflow: auto; font-size: 13px; }
+.maplibregl-popup-content { max-width: 540px; max-height: 60vh; overflow: auto; font-size: 13px; }
 .popup h3 { margin: 0 0 4px; font-size: 14px; }
 .popup .badge { display: inline-block; color: #fff; border-radius: 10px; padding: 1px 8px; font-size: 12px; }
 .popup table { border-collapse: collapse; width: 100%; margin-top: 6px; }
@@ -69,3 +69,24 @@ a { color: #2563eb; }
 .pie-details td.n { text-align: right; font-variant-numeric: tabular-nums; }
 .pie-details .sw { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: -1px; }
 .pie-details .hint { color: var(--muted); font-size: 11px; margin-top: 4px; }
+
+/* ---------- confronto tag */
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.chip { font-size: 11px; padding: 1px 7px; border-radius: 9px; background: #f1f5f9; color: var(--fg); }
+.chip.diff { background: #fee2e2; color: #991b1b; }
+.chip.missing { background: #fef3c7; color: #92400e; }
+.chip.equiv { background: #e0f2fe; color: #075985; }
+.chip.same { background: #dcfce7; color: #166534; }
+.popup table.diff-table th, .popup table.diff-table td { border-bottom: 1px solid var(--line); }
+.diff-table td.st { width: 18px; text-align: center; font-weight: 700; }
+.diff-table tr.diff { background: #fef2f2; }
+.diff-table tr.diff td.st { color: #dc2626; }
+.diff-table tr.diff td:not(.st) { font-weight: 600; }
+.diff-table tr.missing { background: #fffbeb; }
+.diff-table tr.missing td.st { color: #d97706; }
+.diff-table tr.equiv td.st { color: #0284c7; }
+.diff-table tr.same td.st { color: #16a34a; }
+.diff-table tr.same td, .diff-table tr.same th, .diff-table tr.pun td, .diff-table tr.pun th,
+.diff-table tr.osm td, .diff-table tr.osm th { color: var(--muted); }
+.diff-table .none { color: #cbd5e1; }
+.diff-table td { word-break: break-word; }

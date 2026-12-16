@@ -336,8 +336,60 @@
     return [["amenity", "charging_station"], ...keep].map(([k, v]) => `${k}=${v}`).join("|");
   }
 
+  // ---------------------------------------------------------------- confronto tag
+  // Stato di ogni tag: diverso, equivalente (stesso valore scritto in modo diverso),
+  // mancante su OSM, solo OSM, uguale. Le differenze vengono mostrate per prime.
+  const STATES = {
+    diff: { icon: "≠", label: "Diverso", order: 0 },
+    missing: { icon: "+", label: "Manca su OSM", order: 1 },
+    equiv: { icon: "≈", label: "Equivalente", order: 2 },
+    same: { icon: "✓", label: "Uguale", order: 3 },
+    osm: { icon: "·", label: "Solo su OSM", order: 4 },
+    pun: { icon: "·", label: "Solo nel PUN", order: 5 },
+  };
+  // Tag del PUN che descrivono la fonte o l'indirizzo: non sono "mancanti" su OSM.
+  const PUN_META = (k) => k === "ref" || k.startsWith("addr:");
+
+  function normValue(k, v) {
+    let s = String(v).trim().toLowerCase();
+    if (/output$/.test(k)) {
+      const m = s.replace(",", ".").match(/[\d.]+/);
+      if (m) s = String(parseFloat(m[0]) / (/kw/.test(s) || !/w/.test(s) ? 1 : 1000));
+    }
+    return s;
+  }
+
+  function compareTag(k, pv, ov, serverDiff) {
+    if (pv == null) return "osm";
+    if (ov == null) return PUN_META(k) || !serverDiff ? "pun" : "missing";
+    if (normValue(k, pv) === normValue(k, ov)) return String(pv).trim() === String(ov).trim() ? "same" : "equiv";
+    if (k === "operator" && !(k in serverDiff)) return "equiv"; // stesso operatore secondo gli alias
+    return "diff";
+  }
+
+  function diffTable(ptags, otags, serverDiff, hasOsm) {
+    const keys = [...new Set([...Object.keys(ptags), ...Object.keys(otags)])];
+    if (!keys.length) return "";
+    const rows = keys.map((k) => {
+      let st = compareTag(k, ptags[k], otags[k], hasOsm ? serverDiff : null);
+      if (!hasOsm) st = "pun";
+      if (st === "pun" && !PUN_META(k) && hasOsm) st = "missing";
+      return { k, st, pv: ptags[k], ov: otags[k] };
+    }).sort((a, b) => STATES[a.st].order - STATES[b.st].order || a.k.localeCompare(b.k));
+    const counts = {};
+    rows.forEach((r) => (counts[r.st] = (counts[r.st] || 0) + 1));
+    const summary = hasOsm ? ["diff", "missing", "equiv", "same"].filter((s) => counts[s])
+      .map((s) => `<span class="chip ${s}">${STATES[s].icon} ${counts[s]} ${STATES[s].label}</span>`).join("") : "";
+    const body = rows.map((r) => `<tr class="${r.st}" title="${STATES[r.st].label}">
+        <td class="st">${STATES[r.st].icon}</td><th>${esc(r.k)}</th>
+        <td>${r.pv == null ? '<span class="none">—</span>' : esc(r.pv)}</td>
+        ${hasOsm ? `<td>${r.ov == null ? '<span class="none">—</span>' : esc(r.ov)}</td>` : ""}</tr>`).join("");
+    return `${summary ? `<div class="chips">${summary}</div>` : ""}
+      <table class="diff-table"><tr><th></th><th>Tag</th><th>PUN</th>${hasOsm ? "<th>OSM</th>" : ""}</tr>${body}</table>`;
+  }
+
   async function openPopup(id, lngLat) {
-    const popup = new maplibregl.Popup({ maxWidth: "460px" }).setLngLat(lngLat).setHTML("Caricamento…").addTo(map);
+    const popup = new maplibregl.Popup({ maxWidth: "540px" }).setLngLat(lngLat).setHTML("Caricamento…").addTo(map);
     let data;
     try {
       const res = await fetch(`${API}/v1/stations/${encodeURIComponent(id)}`);
@@ -348,10 +400,9 @@
       return;
     }
     const pun = data.pun, osm = data.osm, diff = data.diff || {};
-    const ptags = pun?.tags || {}, otags = osm?.tags || {};
-    const keys = [...new Set([...Object.keys(ptags), ...Object.keys(otags)])].sort();
-    const rows = keys.map((k) => `<tr><th>${esc(k)}</th><td>${esc(ptags[k])}</td>
-        <td class="${k in diff ? "diff" : ""}">${esc(otags[k])}</td></tr>`).join("");
+    // Ogni voce PUN è una stazione di ricarica: il tag è implicito nel dato di origine.
+    const ptags = pun ? { amenity: "charging_station", ...pun.tags } : {}, otags = osm?.tags || {};
+    const table = diffTable(ptags, otags, diff, !!osm);
     const lat = (pun || osm).lat, lon = (pun || osm).lon;
     const links = [];
     if (osm) {
@@ -372,7 +423,7 @@
       ${DESC[data.match_type]}${data.distance_m != null ? ` · <b>${NUM.format(data.distance_m)} m</b> di distanza` : ""}
       ${pun ? `<div>${esc(ptags["addr:street_address"] || "")} ${esc(ptags["addr:city"] || "")} · Codice PUN <code>${esc(pun.ref)}</code></div>` : ""}
       <div class="links">${links.join("")}</div>
-      ${keys.length ? `<table><tr><th>Tag</th><th>PUN</th><th>OSM</th></tr>${rows}</table>` : ""}
+      ${table}
       ${cands ? `<div><b>Altri candidati OSM</b><ul>${cands}</ul></div>` : ""}
     </div>`);
   }
