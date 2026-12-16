@@ -38,6 +38,10 @@ class Config:
     osm_minute_url: str = field(default_factory=lambda: _env("OSM_MINUTE_URL", "https://download.openstreetmap.fr/replication/europe/italy/minute/"))
     # Planet hourly/daily diffs, used to catch up after long outages.
     osm_replication_base: str = field(default_factory=lambda: _env("OSM_REPLICATION_BASE", "https://planet.openstreetmap.org/replication"))
+    # OSM relation of the country border used to keep only Italian objects
+    # (0 = use the mirror's .poly, which is buffered and includes border areas).
+    region_relation: int = field(default_factory=lambda: _int("REGION_RELATION", 365331))
+    region_refresh_days: int = field(default_factory=lambda: _int("REGION_REFRESH_DAYS", 30))
     osm_api_url: str = field(default_factory=lambda: _env("OSM_API_URL", "https://api.openstreetmap.org/api/0.6"))
     osm_replication_interval: int = field(default_factory=lambda: _int("OSM_REPLICATION_INTERVAL", 60))
     # Maximum MB of diffs applied in one transaction.

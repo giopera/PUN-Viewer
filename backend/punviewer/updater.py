@@ -99,6 +99,8 @@ def step(cfg: Config, conn: psycopg.Connection, backoff: Backoff) -> bool:
         conn.commit()
 
     if osm_state:
+        # The country border; on failure the previous region (or the mirror's .poly) stays.
+        run_job("region", lambda: osm.ensure_region(cfg, conn))
         last = db.get_state(conn, "osm.checked_at")
         conn.commit()
         if last is None or time.time() - float(last) >= cfg.osm_replication_interval:

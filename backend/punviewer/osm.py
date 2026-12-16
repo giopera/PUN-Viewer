@@ -142,6 +142,48 @@ def load_region_poly(conn: psycopg.Connection, text: str, name: str) -> None:
                  (name, wkt))
 
 
+def region_from_relation(cfg: Config, rel_id: int) -> str:
+    """Download a boundary relation from the OSM API and assemble it (hex WKB)."""
+    path = cfg.data_dir / "osm" / f"boundary-{rel_id}.osm"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with net.client(cfg.user_agent, timeout=300) as http:
+        net.download(http, f"{cfg.osm_api_url}/relation/{rel_id}/full", path)
+    fab = osmium.geom.WKBFactory()
+    for o in osmium.FileProcessor(str(path)).with_areas():
+        if o.is_area() and not o.from_way() and o.orig_id() == rel_id:
+            return fab.create_multipolygon(o)
+    raise RuntimeError(f"relation {rel_id} could not be assembled into a polygon")
+
+
+def ensure_region(cfg: Config, conn: psycopg.Connection) -> bool:
+    """Use the real country border as region (refreshed every few weeks).
+
+    Objects outside it are removed. Returns True if the region changed.
+    """
+    if not cfg.region_relation:
+        return False
+    source = f"relation/{cfg.region_relation}"
+    st = db.get_state(conn, "region") or {}
+    conn.commit()
+    fresh = st.get("source") == source and st.get("loaded_at") and \
+        datetime.now(timezone.utc) - datetime.fromisoformat(st["loaded_at"]) < timedelta(days=cfg.region_refresh_days)
+    if fresh:
+        return False
+    wkb = region_from_relation(cfg, cfg.region_relation)
+    with conn.transaction():
+        conn.execute("DELETE FROM region")
+        conn.execute("""INSERT INTO region (id, name, geom)
+                        VALUES (1, %s, ST_Multi(ST_CollectionExtract(ST_MakeValid(ST_GeomFromWKB(decode(%s, 'hex'), 4326)), 3)))""",
+                     (source, wkb))
+        removed = conn.execute("DELETE FROM osm_station s WHERE NOT EXISTS "
+                               "(SELECT 1 FROM region r WHERE ST_Intersects(r.geom, s.geom))").rowcount
+        db.set_state(conn, "region", {"source": source, "loaded_at": datetime.now(timezone.utc).isoformat()})
+        db.mark_dirty(conn, "region")
+    conn.commit()
+    log.info("region set to OSM %s; removed %d OSM objects outside it", source, removed)
+    return True
+
+
 # ---------------------------------------------------------------- bootstrap
 
 
@@ -229,7 +271,8 @@ def bootstrap(cfg: Config, conn: psycopg.Connection) -> None:
     log.info("extract contains %d charging objects (data up to %s)", len(objs), ts.isoformat())
 
     with conn.transaction():
-        if poly_text:
+        region_state = db.get_state(conn, "region") or {}
+        if poly_text and not str(region_state.get("source", "")).startswith("relation/"):
             load_region_poly(conn, poly_text, cfg.osm_region_poly_url.rsplit("/", 1)[-1])
         write_objects(conn, cfg, objs, [], replace_all=True)
         db.set_state(conn, "osm", {
