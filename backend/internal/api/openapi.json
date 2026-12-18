@@ -1,0 +1,238 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PUN Viewer API",
+    "version": "0.2.0",
+    "description": "PUN (Piattaforma Unica Nazionale) charging stations conflated with OpenStreetMap."
+  },
+  "paths": {
+    "/v1/stations": {
+      "get": {
+        "summary": "Stations in a bounding box, as GeoJSON",
+        "description": "Uses the GiST index on the display point. When more stations match than `limit`, grid clusters are returned instead, with counts keyed by `match_type|tag_status|ambiguous`.",
+        "parameters": [
+          {
+            "name": "bbox",
+            "in": "query",
+            "required": true,
+            "description": "minLon,minLat,maxLon,maxLat (WGS84)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "required": false,
+            "description": "comma-separated match types: ref, near, probable, shared, pun_only, osm_only",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tags",
+            "in": "query",
+            "required": false,
+            "description": "comma-separated tag statuses: ok, missing, conflict",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "ambiguous",
+            "in": "query",
+            "required": false,
+            "description": "only ambiguous (true) or non-ambiguous (false)",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "operator",
+            "in": "query",
+            "required": false,
+            "description": "case-insensitive substring of the PUN or OSM operator",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "maximum number of stations",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 20000,
+              "default": 4000
+            }
+          },
+          {
+            "name": "cluster",
+            "in": "query",
+            "required": false,
+            "description": "return clusters when more than `limit` features match",
+            "schema": {
+              "type": "boolean",
+              "default": true
+            }
+          },
+          {
+            "name": "grid",
+            "in": "query",
+            "required": false,
+            "description": "clusters: number of grid cells across the bbox",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 256,
+              "default": 48
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (same comparison generation, ETag)"
+          },
+          "503": {
+            "description": "Database temporarily unavailable"
+          },
+          "400": {
+            "description": "Invalid bbox, match type or tag status"
+          },
+          "422": {
+            "description": "Invalid parameter"
+          }
+        }
+      }
+    },
+    "/v1/stations/{station_id}": {
+      "get": {
+        "summary": "Full record of one station",
+        "description": "PUN and OSM tags, both positions, distance, tag differences, other candidates. Ids look like `pun:<ref>` or `osm:n123`.",
+        "parameters": [
+          {
+            "name": "station_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (same comparison generation, ETag)"
+          },
+          "503": {
+            "description": "Database temporarily unavailable"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        }
+      }
+    },
+    "/v1/stats": {
+      "get": {
+        "summary": "Counts per match type, or per match type within each province or operator",
+        "parameters": [
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "description": "grouping",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "match_type",
+                "region",
+                "operator"
+              ],
+              "default": "match_type"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified (same comparison generation, ETag)"
+          },
+          "503": {
+            "description": "Database temporarily unavailable"
+          },
+          "422": {
+            "description": "Invalid parameter"
+          }
+        }
+      }
+    },
+    "/v1/status": {
+      "get": {
+        "summary": "Data freshness and pipeline health",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database temporarily unavailable"
+          }
+        }
+      }
+    },
+    "/v1/dumps/latest.osm.pbf": {
+      "get": {
+        "summary": "Latest comparison as an OSM PBF file",
+        "description": "One node per station with pun:*, osm:* and match:* tags. Opens in JOSM and QGIS.",
+        "responses": {
+          "200": {
+            "description": "OSM PBF",
+            "content": {
+              "application/vnd.openstreetmap.data+pbf": {}
+            }
+          },
+          "404": {
+            "description": "No export yet"
+          }
+        }
+      }
+    }
+  }
+}

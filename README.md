@@ -35,7 +35,7 @@ catch-up done) no comparison is built.
 
 | Source | What | How often |
 | --- | --- | --- |
-| PUN public API, read directly (`punviewer/punapi.py`) | One feature per PUN location with all its charging points: operator, sockets, power, `capacity` (number of charging points) and `ref:EU:EVSE` | Daily (`PUN_CHECK_INTERVAL`). Same API and tag mapping as the All The Places spider, but charging points are grouped across the whole dataset: the spider groups per batch of 100 and drops the rest, so about 24k of 33k locations lose charging points there. |
+| PUN public API, read directly (`backend/internal/pun/punapi.go`) | One feature per PUN location with all its charging points: operator, sockets, power, `capacity` (number of charging points) and `ref:EU:EVSE` | Daily (`PUN_CHECK_INTERVAL`). Same API and tag mapping as the All The Places spider, but charging points are grouped across the whole dataset: the spider groups per batch of 100 and drops the rest, so about 24k of 33k locations lose charging points there. |
 | [All The Places](https://www.alltheplaces.xyz/), spider `piattaforma_unica_nazionale_it` (fallback, used when the direct import has failed for `PUN_FALLBACK_HOURS`) | One feature per PUN location, with operator, sockets, power, capacity and access tags in OSM style | ATP runs **weekly** (starts on Saturday and is published a few days later). We check `runs/latest.json` every 6 h and download only this spider's GeoJSON. |
 | [OSM updater](https://github.com/giopera/osm-updater) feed `cscs_charging` | `amenity=charging_station` and `man_made=charge_point` (nodes, ways, relations) inside the Italian border, from the openstreetmap.fr Italy extract and minutely diffs | Every minute (the updater's replication) |
 
@@ -194,10 +194,11 @@ docker compose start worker
 Useful commands:
 
 ```sh
-docker compose exec worker punviewer-updater conflate   # rebuild now
-docker compose exec worker punviewer-updater pun        # force a direct PUN import now
-docker compose exec worker punviewer-updater atp        # force re-import of the latest ATP run
-docker compose exec worker punviewer-updater osm-feed   # register the OSM feed again and show its state
+docker compose exec worker cscs worker conflate   # rebuild now
+docker compose exec worker cscs worker export     # write a new PBF snapshot now
+docker compose exec worker cscs worker pun        # force a direct PUN import now
+docker compose exec worker cscs worker atp        # force re-import of the latest ATP run
+docker compose exec worker cscs worker osm-feed   # register the OSM feed again and show its state
 curl -s localhost:8080/v1/status | jq
 ```
 
@@ -215,10 +216,19 @@ Test it locally against a local API with
 
 ## Development
 
+The backend (`backend/`) is written in Go: one binary, `cscs`, runs the API
+(`cscs serve`) and the worker (`cscs worker`). Until December 2026 it was
+written in Python; the Go version keeps the same database tables, API
+responses, settings and Docker setup, so it is a drop-in replacement.
+
 ```sh
 docker run -d --name pv-db -e POSTGRES_USER=pun -e POSTGRES_PASSWORD=pun -e POSTGRES_DB=pun -p 5432:5432 postgis/postgis:16-3.5
-pip install -e "backend[test]"
-DATABASE_URL=postgresql://pun:pun@localhost:5432/pun pytest backend/tests
+cd backend
+go vet ./...
+DATABASE_URL=postgresql://pun:pun@localhost:5432/pun go test ./...   # without DATABASE_URL only the unit tests run
+go build -o cscs ./cmd/cscs
+DATABASE_URL=postgresql://pun:pun@localhost:5432/pun DATA_DIR=./data ./cscs serve    # API on :8000
+DATABASE_URL=postgresql://pun:pun@localhost:5432/pun DATA_DIR=./data ./cscs worker   # job loop
 ```
 
 ## Licences and attribution
