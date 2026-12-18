@@ -164,3 +164,19 @@ a { color: #2563eb; }
 .popup .ed:hover { background: #eef2f7; }
 .popup .ed.primary { background: #2563eb; border-color: #2563eb; color: #fff; }
 .popup .ed.primary:hover { background: #1d4ed8; }
+
+/* ---------- wiki OSM: link sulle chiavi e anteprima (stile iD) */
+.diff-table a.wiki-k { color: inherit; text-decoration: none; border-bottom: 1px dotted #94a3b8; }
+.diff-table a.wiki-k:hover { color: #2563eb; border-bottom-color: #2563eb; }
+.wiki-i { display: none; border: 0; background: none; padding: 0 0 0 4px; font-size: 13px; line-height: 1; color: #94a3b8; cursor: pointer; }
+.wiki-i.on { color: #2563eb; }
+@media (hover: none) { .wiki-i { display: inline; } }
+.diff-table tr.wiki-row td { background: #f8fafc; padding: 6px; }
+.wiki-tip { position: fixed; z-index: 20; width: 280px; background: #fff; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.22); padding: 10px; }
+.wiki-tip[hidden] { display: none; }
+.wiki-card { font-size: 12px; display: flow-root; }
+.wiki-card img { float: right; max-width: 90px; max-height: 90px; margin: 0 0 4px 8px; border-radius: 4px; }
+.wiki-title { font-weight: 700; margin-bottom: 2px; word-break: break-word; }
+.wiki-status { font-weight: 400; font-size: 11px; color: var(--muted); background: #f1f5f9; border-radius: 8px; padding: 0 6px; white-space: nowrap; }
+.wiki-note { color: var(--muted); font-size: 11px; margin-bottom: 2px; }
+.wiki-desc { margin-bottom: 4px; }
