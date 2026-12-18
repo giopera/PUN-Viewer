@@ -39,30 +39,14 @@ class Config:
     # Fall back to All The Places when no direct PUN import succeeded for this long.
     pun_fallback_hours: int = field(default_factory=lambda: _int("PUN_FALLBACK_HOURS", 72))
 
-    # OpenStreetMap
-    osm_extract_url: str = field(default_factory=lambda: _env("OSM_EXTRACT_URL", "https://download.openstreetmap.fr/extracts/europe/italy.osm.pbf"))
-    osm_region_poly_url: str = field(default_factory=lambda: _env("OSM_REGION_POLY_URL", "https://download.openstreetmap.fr/polygons/europe/italy.poly"))
-    # Minutely diffs cropped to the region (OpenStreetMap France mirror, ~1 month retained).
-    osm_minute_url: str = field(default_factory=lambda: _env("OSM_MINUTE_URL", "https://download.openstreetmap.fr/replication/europe/italy/minute/"))
-    # Planet hourly/daily diffs, used to catch up after long outages.
-    osm_replication_base: str = field(default_factory=lambda: _env("OSM_REPLICATION_BASE", "https://planet.openstreetmap.org/replication"))
-    # OSM relation of the country border used to keep only Italian objects
-    # (0 = use the mirror's .poly, which is buffered and includes border areas).
-    region_relation: int = field(default_factory=lambda: _int("REGION_RELATION", 365331))
-    region_refresh_days: int = field(default_factory=lambda: _int("REGION_REFRESH_DAYS", 30))
-    osm_api_url: str = field(default_factory=lambda: _env("OSM_API_URL", "https://api.openstreetmap.org/api/0.6"))
-    osm_replication_interval: int = field(default_factory=lambda: _int("OSM_REPLICATION_INTERVAL", 60))
-    # Maximum MB of diffs applied in one transaction.
-    # If the regional minutely mirror falls this many minutes behind, use the
-    # planet minutely diffs instead (same sequence numbers, filtered to the region).
-    osm_mirror_max_lag_min: int = field(default_factory=lambda: _int("OSM_MIRROR_MAX_LAG_MIN", 10))
-    osm_max_batch_mb: int = field(default_factory=lambda: _int("OSM_MAX_BATCH_MB", 64))
-    # Re-import the full extract every N days to correct any drift (0 = never).
-    osm_resync_days: int = field(default_factory=lambda: _int("OSM_RESYNC_DAYS", 30))
-    # If replication is further behind than this, re-import instead of replaying diffs.
-    osm_max_lag_days: int = field(default_factory=lambda: _int("OSM_MAX_LAG_DAYS", 60))
-    # Fallback region when the polygon is unavailable: minlon,minlat,maxlon,maxlat
-    region_bbox: str = field(default_factory=lambda: _env("REGION_BBOX", "6.6,35.2,18.8,47.1"))
+    # OpenStreetMap data comes from the OSM updater (github.com/giopera/osm-updater):
+    # CSCS registers a subscription with its control API and reads the view
+    # osm_feeds.<OSM_FEED_NAME> from the updater's PostGIS (DATABASE_URL).
+    updater_url: str = field(default_factory=lambda: _env("UPDATER_URL", "http://osm-updater:8000"))
+    updater_token: str = field(default_factory=lambda: _env("UPDATER_TOKEN", ""))
+    osm_feed_name: str = field(default_factory=lambda: _env("OSM_FEED_NAME", "cscs_charging"))
+    # Re-register the subscription this often (it is idempotent; repairs a deleted one).
+    feed_register_interval: int = field(default_factory=lambda: _int("FEED_REGISTER_INTERVAL", 3600))
 
     # Conflation
     match_radius_m: float = field(default_factory=lambda: _float("MATCH_RADIUS_M", 150))
@@ -75,11 +59,6 @@ class Config:
     api_max_features: int = field(default_factory=lambda: _int("API_MAX_FEATURES", 4000))
 
     user_agent: str = field(default_factory=lambda: _env("USER_AGENT", "pun-viewer/0.1 (+https://github.com/giopera/PUN-Viewer)"))
-
-    @property
-    def region_bbox_tuple(self) -> tuple[float, float, float, float]:
-        a = [float(x) for x in self.region_bbox.split(",")]
-        return a[0], a[1], a[2], a[3]
 
 
 def load() -> Config:
