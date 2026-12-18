@@ -259,10 +259,11 @@ async def status(request: Request):
     warnings = [v for k, (v, _) in kv.items() if k.endswith(".warning")]
     return {
         "version": __version__,
-        "ok": not errors and val("conflation") is not None,
+        "ok": not errors and val("conflation") is not None and osm.get("feed_status") == "ready",
         "pun": val("atp"),
         "osm": {"data_timestamp": osm.get("timestamp"), "granularity": osm.get("granularity"),
-                "sequence": osm.get("sequence"), "bootstrap_at": osm.get("bootstrap_at")},
+                "sequence": osm.get("sequence"), "bootstrap_at": osm.get("bootstrap_at"),
+                "feed": osm.get("feed"), "feed_status": osm.get("feed_status")},
         "conflation": val("conflation"),
         "pending_rebuild": val("conflation.dirty") is not None,
         # OSM data the comparison reflects: everything replicated so far, unless a

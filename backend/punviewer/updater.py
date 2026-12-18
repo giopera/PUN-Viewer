@@ -1,4 +1,7 @@
-"""Long-running update loop.
+"""Long-running CSCS worker: PUN imports, comparison rebuilds, exports.
+
+OpenStreetMap data is kept up to date by the separate OSM updater; this loop
+only registers the feed it needs and rebuilds the comparison when it changes.
 
 There is no cron: every job's "last run" lives in the database, so after a
 reboot or a long offline period the loop sees what is overdue and catches up
@@ -17,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 
 import psycopg
 
-from . import atp, conflate, db, export, osm, punapi
+from . import atp, conflate, db, export, osmfeed, punapi
 from .config import Config, load
 
 log = logging.getLogger("punviewer.updater")
@@ -84,34 +87,17 @@ def step(cfg: Config, conn: psycopg.Connection, backoff: Backoff) -> bool:
             backoff.fail(name)
             return None
 
-    osm_state = db.get_state(conn, "osm")
+    # OSM: register the feed with the updater (idempotent), then follow its
+    # data_version. If the updater's API is down the feed keeps working, as
+    # long as the subscription already exists in the database.
+    last = db.get_state(conn, "osm.feed.registered_at")
     conn.commit()
-    need_bootstrap = osm_state is None
-    if osm_state and cfg.osm_resync_days and _age(osm_state.get("bootstrap_at")) > timedelta(days=cfg.osm_resync_days):
-        log.info("periodic OSM resync due")
-        need_bootstrap = True
-    if osm_state and _age(osm_state.get("timestamp")) > timedelta(days=cfg.osm_max_lag_days):
-        log.info("OSM data too old for diffs, re-importing")
-        need_bootstrap = True
-    if need_bootstrap:
-        run_job("osm_bootstrap", lambda: osm.bootstrap(cfg, conn))
-        osm_state = db.get_state(conn, "osm")
-        conn.commit()
-
-    if osm_state:
-        # The country border; on failure the previous region (or the mirror's .poly) stays.
-        run_job("region", lambda: osm.ensure_region(cfg, conn))
-        last = db.get_state(conn, "osm.checked_at")
-        conn.commit()
-        if last is None or time.time() - float(last) >= cfg.osm_replication_interval:
-            res = run_job("osm_replication", lambda: osm.replicate_once(cfg, conn))
-            if res is not None:
-                with conn.transaction():
-                    db.set_state(conn, "osm.checked_at", time.time())
-                if not res.get("caught_up", True):
-                    busy = True
-                    with conn.transaction():  # keep going without waiting
-                        db.set_state(conn, "osm.checked_at", 0)
+    if last is None or time.time() - float(last) >= cfg.feed_register_interval:
+        if run_job("osm_feed", lambda: osmfeed.register(cfg)) is not None:
+            osmfeed.ensure_view(cfg, conn)
+            with conn.transaction():
+                db.set_state(conn, "osm.feed.registered_at", time.time())
+    feed_status = run_job("osm_sync", lambda: osmfeed.sync(cfg, conn))
 
     # PUN: read directly from the PUN API; All The Places only as a fallback
     # when the direct import has not worked for a while (or is disabled).
@@ -137,7 +123,9 @@ def step(cfg: Config, conn: psycopg.Connection, backoff: Backoff) -> bool:
     cstate = db.get_state(conn, "conflation") or {}
     conn.commit()
     stale_model = cstate.get("model") != conflate.MODEL_VERSION
-    if stale_model or (dirty and not busy and _age(cstate.get("built_at")) >= timedelta(seconds=cfg.conflate_min_interval)):
+    if feed_status != "ready":
+        conn.commit()  # no comparison against partial OSM data
+    elif stale_model or (dirty and not busy and _age(cstate.get("built_at")) >= timedelta(seconds=cfg.conflate_min_interval)):
         if run_job("conflation", lambda: conflate.run(cfg, conn)) is not None:
             run_job("export", lambda: export.run(cfg, conn))
     elif db.get_state(conn, "error.export") is not None:
@@ -154,10 +142,10 @@ def step(cfg: Config, conn: psycopg.Connection, backoff: Backoff) -> bool:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="PUN Viewer updater")
+    parser = argparse.ArgumentParser(description="CSCS worker")
     parser.add_argument("--once", action="store_true", help="run one pass and exit")
-    parser.add_argument("command", nargs="?", choices=["loop", "pun", "atp", "osm-bootstrap", "osm-replicate", "conflate",
-                                                       "export"], default="loop")
+    parser.add_argument("command", nargs="?", choices=["loop", "pun", "atp", "osm-feed", "conflate", "export"],
+                        default="loop")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     cfg = load()
@@ -174,11 +162,10 @@ def main() -> None:
     if args.command == "pun":
         punapi.run(cfg, conn, force=True)
         return
-    if args.command == "osm-bootstrap":
-        osm.bootstrap(cfg, conn)
-        return
-    if args.command == "osm-replicate":
-        print(osm.replicate_once(cfg, conn))
+    if args.command == "osm-feed":
+        print(osmfeed.register(cfg))
+        osmfeed.ensure_view(cfg, conn)
+        print(osmfeed.sync(cfg, conn))
         return
     if args.command == "conflate":
         print(conflate.run(cfg, conn))
@@ -188,7 +175,7 @@ def main() -> None:
         return
 
     backoff = Backoff()
-    log.info("updater started")
+    log.info("worker started")
     while not stop.is_set():
         try:
             busy = step(cfg, conn, backoff)
@@ -203,7 +190,7 @@ def main() -> None:
         if args.once:
             break
         stop.wait(1 if busy else 15)
-    log.info("updater stopped")
+    log.info("worker stopped")
 
 
 if __name__ == "__main__":

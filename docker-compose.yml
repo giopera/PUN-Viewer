@@ -1,4 +1,11 @@
-# PUN Viewer API stack. Start with:  docker compose up -d
+# CSCS (PUN Viewer): PUN import, comparison with OSM, and the public API.
+#
+# OpenStreetMap data and the database live in the OSM updater stack
+# (github.com/giopera/osm-updater): start that one first. CSCS joins its Docker
+# network "osm", registers the charging stations feed with the updater and
+# keeps its own tables in the schema "cscs" of the updater's PostGIS.
+#
+# Start with:  docker compose up -d
 # The API listens on 127.0.0.1:${API_PORT:-8080}; point your reverse proxy
 # (api.giope.re) at it.
 name: pun-viewer
@@ -11,44 +18,18 @@ x-app: &app
     - path: .env
       required: false
   environment:
-    DATABASE_URL: postgresql://${POSTGRES_USER:-pun}:${POSTGRES_PASSWORD:-pun}@db:5432/${POSTGRES_DB:-pun}
+    # Login made with: docker compose exec updater osm-updater add-client cscs  (in the osm-updater stack)
+    DATABASE_URL: ${CSCS_DATABASE_URL:?set CSCS_DATABASE_URL in .env}
+    UPDATER_URL: ${UPDATER_URL:-http://osm-updater:8000}
   volumes:
     - appdata:/data
-  depends_on:
-    db:
-      condition: service_healthy
+  networks: [osm]
   logging:
     driver: json-file
     options: { max-size: "10m", max-file: "5" }
 
 services:
-  db:
-    image: postgis/postgis:16-3.5
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-pun}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-pun}
-      POSTGRES_DB: ${POSTGRES_DB:-pun}
-    # Durability first: fsync, full_page_writes and synchronous_commit are
-    # PostgreSQL defaults and must stay on. The grace period lets it
-    # checkpoint cleanly on shutdown; a hard power cut is recovered from WAL.
-    command: >
-      postgres -c shared_buffers=256MB -c work_mem=32MB -c maintenance_work_mem=256MB
-               -c synchronous_commit=on -c fsync=on -c full_page_writes=on
-    stop_grace_period: 60s
-    shm_size: 256m
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 5s
-      timeout: 5s
-      retries: 30
-    logging:
-      driver: json-file
-      options: { max-size: "10m", max-file: "5" }
-
-  updater:
+  worker:
     <<: *app
     command: ["punviewer-updater", "loop"]
     stop_grace_period: 30s
@@ -63,6 +44,9 @@ services:
       timeout: 10s
       retries: 3
 
+networks:
+  osm:
+    external: true
+
 volumes:
-  pgdata:
   appdata:

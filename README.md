@@ -8,11 +8,28 @@ and records the **type of match** and the tags that differ.
 - **Web panel:** <https://charging.giope.re> (static site in `web/`, served by GitHub Pages)
 - **API:** <https://api.giope.re> (`backend/`, run with Docker Compose)
 
+The server runs two separate stacks:
+
 ```
- All The Places (weekly) ──► PUN stations ─┐
-                                           ├─► conflation ─► PostGIS `result` ─► API ─► web panel
- OSM Italy extract + minutely diffs ──► OSM stations ─┘                    └─► .osm.pbf snapshots
+ ┌─ osm-updater stack (github.com/giopera/osm-updater) ───────────────────┐
+ │ OSM Italy extract + minutely diffs ──► updater ──► PostGIS             │
+ │                                    control API ◄── "track these tags"  │
+ └────────────────────────────────────────────┬───────────────────────────┘
+                     view osm_feeds.cscs_charging │ (schema `cscs`: CSCS tables)
+ ┌─ CSCS stack (this repository) ─────────────▼───────────────────────────┐
+ │ PUN API daily ──► PUN stations ─► conflation ─► `result` ─► API ─► web │
+ │ (All The Places fallback)                       └─► .osm.pbf snapshots │
+ └────────────────────────────────────────────────────────────────────────┘
 ```
+
+CSCS does not download OpenStreetMap data itself. At start it asks the
+[OSM updater](https://github.com/giopera/osm-updater) to track
+`amenity=charging_station` and `man_made=charge_point`, then reads them from
+the updater's PostGIS (view `osm_feeds.cscs_charging`, seen locally as the view
+`osm_station`). When the updater reports a change (`data_version` of the
+subscription), CSCS rebuilds the comparison, at most every
+`CONFLATE_MIN_INTERVAL` seconds. Until the feed is `ready` (first import and
+catch-up done) no comparison is built.
 
 ## Data sources
 
@@ -20,9 +37,7 @@ and records the **type of match** and the tags that differ.
 | --- | --- | --- |
 | PUN public API, read directly (`punviewer/punapi.py`) | One feature per PUN location with all its charging points: operator, sockets, power, `capacity` (number of charging points) and `ref:EU:EVSE` | Daily (`PUN_CHECK_INTERVAL`). Same API and tag mapping as the All The Places spider, but charging points are grouped across the whole dataset: the spider groups per batch of 100 and drops the rest, so about 24k of 33k locations lose charging points there. |
 | [All The Places](https://www.alltheplaces.xyz/), spider `piattaforma_unica_nazionale_it` (fallback, used when the direct import has failed for `PUN_FALLBACK_HOURS`) | One feature per PUN location, with operator, sockets, power, capacity and access tags in OSM style | ATP runs **weekly** (starts on Saturday and is published a few days later). We check `runs/latest.json` every 6 h and download only this spider's GeoJSON. |
-| [openstreetmap.fr](https://download.openstreetmap.fr/) Italy extract | `amenity=charging_station` and `man_made=charge_point` (nodes, ways, relations) | Used once to bootstrap, and again every 30 days to correct any drift |
-| openstreetmap.fr **Italy minutely diffs** | Changes cropped to Italy | Every minute |
-| planet.openstreetmap.org **hour/day diffs** | Planet-wide changes, filtered to Italy | Only to catch up after long outages |
+| [OSM updater](https://github.com/giopera/osm-updater) feed `cscs_charging` | `amenity=charging_station` and `man_made=charge_point` (nodes, ways, relations) inside the Italian border, from the openstreetmap.fr Italy extract and minutely diffs | Every minute (the updater's replication) |
 
 If a new ATP run contains less than 80 % of the previous station count (a broken
 scraper run, for example), the previous PUN snapshot is kept and `/v1/status` shows a warning.
@@ -79,7 +94,7 @@ All endpoints are read-only and return JSON with ETag caching and gzip.
 | `GET /v1/stations?bbox=minLon,minLat,maxLon,maxLat` | GeoJSON for a bounding box. Optional parameters: `types=near,pun_only`, `tags=missing,conflict`, `ambiguous=true`, `operator=enel`, `limit` (default 4000). When more stations match than `limit`, it returns grid clusters instead, with counts keyed by `match_type|tag_status|ambiguous` (for example `near|conflict|1`). |
 | `GET /v1/stations/{id}` | Full record: PUN and OSM tags, both positions, distance, score, tag differences, other candidates. Ids look like `pun:<ref>` or `osm:n123`. |
 | `GET /v1/stats?by=match_type\|region\|operator` | Counts per match type, or per match type within each province (`region` groups by the PUN `addr:state`) or operator. |
-| `GET /v1/status` | Data freshness: ATP run, OSM data timestamp, last rebuild, errors and warnings. |
+| `GET /v1/status` | Data freshness: PUN import, OSM data timestamp and feed state (`osm.feed_status`), last rebuild, errors and warnings. |
 | `GET /v1/dumps/latest.osm.pbf` | The latest result as an OSM PBF file: one node per station with `pun:*`, `osm:*` and `match:*` tags. It opens in JOSM and QGIS. The last 14 snapshots are kept on disk. |
 | `GET /docs` | Interactive OpenAPI documentation. |
 
@@ -87,18 +102,26 @@ Bounding-box queries use the GiST index on the display point (`geom && ST_MakeEn
 
 ## Running the API (Docker)
 
-Requirements: Docker with the Compose plugin, about 6 GB of free disk for the
-first import (the 2 GB extract is deleted afterwards), and 2 GB of RAM.
+Requirements: Docker with the Compose plugin and a running
+[osm-updater](https://github.com/giopera/osm-updater) stack on the same host
+(it owns PostGIS and the Docker network `osm`).
 
 ```sh
+# 1. In the osm-updater directory: a database login for CSCS
+docker compose exec updater osm-updater add-client cscs
+#    prints postgresql://cscs:<password>@postgis:5432/geo
+
+# 2. Here
 git clone https://github.com/giopera/PUN-Viewer.git && cd PUN-Viewer
-cp .env.example .env        # set POSTGRES_PASSWORD
+cp .env.example .env        # set CSCS_DATABASE_URL (step 1) and UPDATER_TOKEN (the updater's CONTROL_TOKEN)
 docker compose up -d        # pulls ghcr.io/giopera/pun-viewer (or: docker compose up -d --build)
-docker compose logs -f updater
+docker compose logs -f worker
 ```
 
-The first start downloads the PUN data and the Italy extract. The first comparison
-is ready after about 10 to 20 minutes. The API listens on `127.0.0.1:8080`. Point your reverse proxy at it, for example:
+The first start registers the feed and downloads the PUN data. The updater
+imports the charging stations from the Italy extract and catches up with the
+diffs; the first comparison follows, after about 10 to 20 minutes. The API
+listens on `127.0.0.1:8080`. Point your reverse proxy at it, for example:
 
 ```nginx
 server {
@@ -117,36 +140,64 @@ api.giope.re {
 
 To update: `docker compose pull && docker compose up -d`.
 
+### Moving from the single-stack setup
+
+Until December 2026 this repository ran its own PostGIS and OSM replication.
+To move a running server to the two stacks:
+
+```sh
+# 0. Optional: keep the PUN history (first_seen dates). In the old PUN-Viewer directory:
+docker compose exec -T db pg_dump -U pun -d pun --data-only -t pun_station > ~/pun_station.sql
+
+# 1. Stop the old stack (its volumes stay until you remove them)
+docker compose down
+
+# 2. Start the OSM updater stack and make the CSCS login
+git clone https://github.com/giopera/osm-updater.git ~/osm-updater && cd ~/osm-updater
+cp .env.example .env            # set POSTGRES_PASSWORD and CONTROL_TOKEN
+docker compose up -d
+docker compose exec updater osm-updater add-client cscs   # copy the printed URL
+
+# 3. Update CSCS and start it
+cd ~/PUN-Viewer && git pull
+#    in .env: remove POSTGRES_PASSWORD and the OSM_* settings, add CSCS_DATABASE_URL and UPDATER_TOKEN
+docker compose pull && docker compose up -d --remove-orphans
+
+# 4. Optional, after the worker has started once (it creates the tables):
+docker compose stop worker
+sed 's/public\.pun_station/cscs.pun_station/g' ~/pun_station.sql | \
+  docker compose -f ~/osm-updater/docker-compose.yml exec -T postgis \
+  sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "TRUNCATE cscs.pun_station" -f -'
+docker compose start worker
+
+# 5. When everything works: docker volume rm pun-viewer_pgdata
+```
+
 ### Resilience: long offline periods and sudden reboots
 
 - **No in-memory schedule.** Every job's last run time and checkpoint is stored
-  in PostgreSQL. After a reboot, the updater sees what is overdue and catches up
+  in PostgreSQL. After a reboot, the worker sees what is overdue and catches up
   immediately. All services use `restart: unless-stopped`.
-- **Atomic writes.** Each step (an ATP import, a batch of OSM diffs, a
-  conflation rebuild) commits its data and its checkpoint in a single
-  transaction. Killing the process at any moment leaves the previous
-  consistent state, and the step simply runs again.
-- **Idempotent OSM updates.** Changes are applied only when the incoming
-  object version is greater than or equal to the stored one, so replaying diffs
-  after a crash is harmless.
-- **Catch-up after long outages.** Up to 6 h behind, the updater uses Italy
-  minutely diffs. Further behind, it switches to planet hourly or daily diffs. Beyond 60 days
-  it re-imports the extract.
+- **Atomic writes.** Each step (a PUN import, a conflation rebuild) commits its
+  data and its checkpoint in a single transaction. Killing the process at any
+  moment leaves the previous consistent state, and the step simply runs again.
+- **OSM data** is kept by the OSM updater, with the same guarantees (see its
+  README). If its control API is down, CSCS keeps reading the feed from the
+  database; if the database is down, the API answers 503 and the worker
+  reconnects.
 - **Crash-safe downloads.** Files are downloaded to `*.part`, resumed with
   HTTP Range requests, checked against the published MD5, fsynced, and only
   then renamed.
 - **The API keeps serving** the last complete result while offline or while a
   rebuild is running (PostgreSQL MVCC). Readers never see a half-built result.
-- **PostgreSQL durability** settings (`fsync`, `full_page_writes`,
-  `synchronous_commit`) are on. After a power cut it recovers from its WAL.
 
 Useful commands:
 
 ```sh
-docker compose exec updater punviewer-updater conflate        # rebuild now
-docker compose exec updater punviewer-updater pun             # force a direct PUN import now
-docker compose exec updater punviewer-updater atp             # force re-import of the latest ATP run
-docker compose exec updater punviewer-updater osm-bootstrap   # full OSM re-import
+docker compose exec worker punviewer-updater conflate   # rebuild now
+docker compose exec worker punviewer-updater pun        # force a direct PUN import now
+docker compose exec worker punviewer-updater atp        # force re-import of the latest ATP run
+docker compose exec worker punviewer-updater osm-feed   # register the OSM feed again and show its state
 curl -s localhost:8080/v1/status | jq
 ```
 

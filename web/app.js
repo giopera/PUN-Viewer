@@ -707,6 +707,7 @@
       const errors = Object.keys(s.errors || {});
       let state, text;
       if (errors.length) { state = "bad"; text = "Problema di aggiornamento: " + errors.join(", "); }
+      else if (s.osm?.feed_status && s.osm.feed_status !== "ready") { state = "updating"; text = "Importazione dei dati OSM in corso"; }
       else if (!s.conflation || (s.pending_rebuild && lagMin > 30)) { state = "updating"; text = "Aggiornamento dei dati OSM in corso"; }
       else { state = "ok"; text = "Dati aggiornati"; }
       statusEl.dataset.state = state;

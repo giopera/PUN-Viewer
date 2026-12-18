@@ -2,6 +2,9 @@
 
 import os
 
+from punviewer import db
+from punviewer.db import dumps
+
 import pytest
 
 pytestmark = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="needs DATABASE_URL")
@@ -14,9 +17,22 @@ def conn(tmp_path, monkeypatch):
     from punviewer.config import load
 
     c = db.connect(load().database_url)
+    c.execute("CREATE EXTENSION IF NOT EXISTS postgis")
+    c.execute("DROP VIEW IF EXISTS osm_station")
+    c.execute("DROP SCHEMA IF EXISTS osm_feeds CASCADE")
+    c.execute("DROP SCHEMA IF EXISTS osmu CASCADE")
+    # What the OSM updater provides (github.com/giopera/osm-updater), reduced to
+    # the columns CSCS reads.
+    c.execute("""CREATE SCHEMA osmu;
+        CREATE TABLE osmu.subscription (name text PRIMARY KEY, status text, data_version bigint);
+        CREATE TABLE osmu.state (key text PRIMARY KEY, value jsonb);
+        CREATE SCHEMA osm_feeds;
+        CREATE TABLE osm_feeds.cscs_charging (osm_type char(1), osm_id bigint, version int, timestamp timestamptz,
+            tags jsonb, geom geometry, point geometry(Point, 4326), updated_at timestamptz DEFAULT now())""")
+    c.commit()
     db.migrate(c)
     with c.transaction():
-        for t in ("result", "pun_station", "osm_station", "region", "kv_state"):
+        for t in ("result", "pun_station", "kv_state"):
             c.execute(f"DELETE FROM {t}")
     c.commit()
     yield c
@@ -24,8 +40,6 @@ def conn(tmp_path, monkeypatch):
 
 
 def _pun(conn, ref, lon, lat, **tags):
-    from punviewer.db import dumps
-
     conn.execute("INSERT INTO pun_station (ref, geom, tags, atp_run) VALUES (%s, ST_SetSRID(ST_MakePoint(%s,%s),4326), %s, 't')",
                  (ref, lon, lat, dumps(tags)))
 
@@ -33,30 +47,45 @@ def _pun(conn, ref, lon, lat, **tags):
 def test_conflation_and_api(conn, tmp_path):
     from fastapi.testclient import TestClient
 
-    from punviewer import conflate, export
+    from punviewer import conflate, export, osmfeed
     from punviewer.config import load
-    from punviewer.osm import Obj, write_objects
 
     cfg = load()
+    assert osmfeed.sync(cfg, conn) is None  # not registered yet
     _pun(conn, "A", 9.1900, 45.4640, operator="ENEL X WAY ITALIA SRL", **{"socket:type2": "2"})
     _pun(conn, "B", 9.2000, 45.4700, operator="BEC")
     _pun(conn, "C", 12.0000, 42.0000, operator="EWIVA SRL")
-    write_objects(conn, cfg, [
-        Obj("n", 1, 1, "station", 9.19005, 45.46405, {"amenity": "charging_station", "operator": "Enel X"}),
-        Obj("n", 2, 1, "station", 9.20010, 45.47005, {"amenity": "charging_station"}),
-        Obj("n", 3, 1, "station", 11.0, 44.0, {"amenity": "charging_station", "operator": "Tesla"}),
-        Obj("n", 4, 1, "station", 2.35, 48.85, {"amenity": "charging_station"}),  # Paris: outside region
-    ], [])
+    for t, i, lon, lat, tags in [
+        ("n", 1, 9.19005, 45.46405, {"amenity": "charging_station", "operator": "Enel X"}),
+        ("n", 2, 9.20010, 45.47005, {"amenity": "charging_station"}),
+        ("n", 3, 11.0, 44.0, {"amenity": "charging_station", "operator": "Tesla"}),
+    ]:
+        conn.execute("""INSERT INTO osm_feeds.cscs_charging (osm_type, osm_id, version, tags, geom, point)
+                        VALUES (%s, %s, 1, %s, ST_SetSRID(ST_MakePoint(%s, %s), 4326), ST_SetSRID(ST_MakePoint(%s, %s), 4326))""",
+                     (t, i, dumps(tags), lon, lat, lon, lat))
+    conn.execute("INSERT INTO osmu.subscription VALUES ('cscs_charging', 'catching_up', 1)")
+    conn.execute("""INSERT INTO osmu.state VALUES ('replication', '{"timestamp": "2026-12-18T08:00:00+00:00"}')""")
+    conn.commit()
+    assert osmfeed.sync(cfg, conn) == "catching_up"
+    assert db.get_state(conn, "conflation.dirty") is None  # partial data: no rebuild
+    conn.execute("UPDATE osmu.subscription SET status = 'ready'")
+    conn.commit()
+    assert osmfeed.sync(cfg, conn) == "ready"
+    assert db.get_state(conn, "conflation.dirty")["source"] == "osm"
+    assert db.get_state(conn, "osm")["timestamp"] == "2026-12-18T08:00:00+00:00"
     conn.commit()
     stats = conflate.run(cfg, conn)
     assert stats["counts"] == {"near": 2, "pun_only": 1, "osm_only": 1}
     path = export.run(cfg, conn)
     assert path.exists() and (tmp_path / "exports" / "latest.osm.pbf").exists()
 
-    # Version guard: an older version never overwrites a newer one.
-    write_objects(conn, cfg, [Obj("n", 1, 0, "station", 0, 0, {"amenity": "charging_station"})], [])
+    assert db.get_state(conn, "conflation.dirty") is None
     conn.commit()
-    assert conn.execute("SELECT version FROM osm_station WHERE osm_id = 1").fetchone()[0] == 1
+    conn.execute("UPDATE osmu.subscription SET data_version = 2")  # the updater saw a change
+    conn.commit()
+    osmfeed.sync(cfg, conn)
+    assert db.get_state(conn, "conflation.dirty") is not None
+    conn.commit()
 
     from punviewer.api import app
 
