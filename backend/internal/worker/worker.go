@@ -24,6 +24,7 @@ import (
 	"github.com/giopera/pun-viewer/backend/internal/osmfeed"
 	"github.com/giopera/pun-viewer/backend/internal/pun"
 	"github.com/giopera/pun-viewer/backend/internal/pyval"
+	"github.com/giopera/pun-viewer/backend/internal/street"
 )
 
 // Backoff delays a failing job: 60 s, 120 s, ... up to an hour.
@@ -163,6 +164,20 @@ func (w *Worker) Step(ctx context.Context) error {
 		}
 		if due && w.runJob(ctx, "atp", func() error { _, err := pun.RunATP(ctx, cfg, w.pool, false); return err }) {
 			if err := db.SetState(ctx, w.pool, "atp.checked_at", pyval.Epoch()); err != nil {
+				return err
+			}
+		}
+	}
+
+	// Street names: ask the updater about the streets around new or moved
+	// stations (one read of its extract), at most every StreetCheckInterval.
+	if cfg.StreetLookup && feedStatus == "ready" {
+		due, err := w.due(ctx, "streets.checked_at", cfg.StreetCheckInterval)
+		if err != nil {
+			return err
+		}
+		if due && w.runJob(ctx, "streets", func() error { _, err := street.Run(ctx, cfg, w.pool); return err }) {
+			if err := db.SetState(ctx, w.pool, "streets.checked_at", pyval.Epoch()); err != nil {
 				return err
 			}
 		}

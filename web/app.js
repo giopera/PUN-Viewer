@@ -512,6 +512,12 @@
   }
 
   // ---------------------------------------------------------------- popup stazione
+  // Indirizzo PUN normalizzato (via con DUG, numero civico), o il testo del PUN.
+  function address(ptags) {
+    const street = ptags["addr:street"];
+    if (!street) return ptags["addr:street_address"] || "";
+    return ptags["addr:housenumber"] ? `${street}, ${ptags["addr:housenumber"]}` : street;
+  }
   // ---------------------------------------------------------------- editor
   // Tag proposti per OSM a partire dal PUN: niente indirizzo né metadati. Gli
   // identificativi dei punti di ricarica (ref:EU:EVSE) permettono al prossimo
@@ -819,7 +825,7 @@
       <h3>${esc(ptags.operator || otags.operator || otags.name || "Stazione di ricarica")}</h3>
       <div class="badges">${badges(data)}</div>
       <div>${DESC[data.match_type]}${data.distance_m != null ? ` · <b>${NUM.format(data.distance_m)} m</b> di distanza` : ""}</div>
-      ${pun ? `<div>${esc(ptags["addr:street_address"] || "")} ${esc(ptags["addr:city"] || "")} · ${ptags.capacity ? `${esc(ptags.capacity)} ${ptags.capacity === "1" ? "punto" : "punti"} di ricarica` : "Stazione PUN"}</div>` : ""}
+      ${pun ? `<div>${esc(address(ptags))} ${esc(ptags["addr:city"] || "")} · ${ptags.capacity ? `${esc(ptags.capacity)} ${ptags.capacity === "1" ? "punto" : "punti"} di ricarica` : "Stazione PUN"}</div>` : ""}
       <div class="links">${links.join("")}</div>
       ${editors.length ? `<div class="editors">${editors.join("")}</div>` : ""}
       ${table}

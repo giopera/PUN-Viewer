@@ -37,10 +37,37 @@ catch-up done) no comparison is built.
 | --- | --- | --- |
 | PUN public API, read directly (`backend/internal/pun/punapi.go`) | One feature per PUN location with all its charging points: operator, sockets, power, `capacity` (number of charging points, counted from their EVSE ids) and `ref:EU:EVSE` (station ids: the EVSE ids without the `*1`, `*2`... charging point number) | Daily (`PUN_CHECK_INTERVAL`). Same API and tag mapping as the All The Places spider, but charging points are grouped across the whole dataset: the spider groups per batch of 100 and drops the rest, so about 24k of 33k locations lose charging points there. |
 | [All The Places](https://www.alltheplaces.xyz/), spider `piattaforma_unica_nazionale_it` (fallback, used when the direct import has failed for `PUN_FALLBACK_HOURS`) | One feature per PUN location, with operator, sockets, power, capacity and access tags in OSM style | ATP runs **weekly** (starts on Saturday and is published a few days later). We check `runs/latest.json` every 6 h and download only this spider's GeoJSON. |
+| [OSM updater](https://github.com/giopera/osm-updater) `POST /v1/nearby` | Names of the OSM streets (`highway=*`, `place=square`) within 150 m of each PUN station, read from the updater's Italy extract, to normalize street names (below) | New or moved stations, checked hourly (`STREET_CHECK_INTERVAL`); every station again after `STREET_REFRESH_DAYS` (30) |
 | [OSM updater](https://github.com/giopera/osm-updater) feed `cscs_charging` | `amenity=charging_station` and `man_made=charge_point` (nodes, ways, relations) inside the Italian border, from the openstreetmap.fr Italy extract and minutely diffs | Every minute (the updater's replication) |
 
 If a new ATP run contains less than 80 % of the previous station count (a broken
 scraper run, for example), the previous PUN snapshot is kept and `/v1/status` shows a warning.
+
+### Street names
+
+The PUN gives each location one free-text address (`addr:street_address`:
+"Via Roma, 12", "VIA ROMA 12", "Giuseppe Garibaldi", "TASSULLO - Via dei
+Glavasi 12"). CSCS splits it into `addr:street` and `addr:housenumber`
+(`backend/internal/street`) and normalizes the street name with the OSM
+streets around the station:
+
+- **Missing DUG** (*denominazione urbanistica generica*: Via, Piazza, Corso,
+  Località...; about 6k of 33k PUN addresses): it is taken from the OSM street
+  with the same name ("Giuseppe Garibaldi" → "Via Giuseppe Garibaldi"), or with
+  a name the PUN one ends or starts ("Marconi" → "Viale Guglielmo Marconi",
+  "Dante" → "Via Dante Alighieri"), numbers in words or Roman numerals ("I
+  Maggio" → "Via Primo Maggio"), or with one typo. Only when one such street is
+  nearby, or one is at less than half the distance of the others; partial
+  matches skip provincial and state roads, whose names hold place names. About
+  two thirds get their DUG; the rest are mostly not street names (car parks,
+  service areas, hamlets).
+- **Same name as an OSM street**: OSM's spelling is used ("VIA ROMA" → "Via
+  Roma", "Via S. Giorgio" → "Via San Giorgio"), so `addr:street` matches the
+  street's `name` as OSM wants.
+- Abbreviated DUG are written in full ("V.le" → "Viale", "P.zza" → "Piazza").
+
+`addr:street_address` keeps the PUN text. Set `STREET_LOOKUP=false` to skip the
+lookups (addresses are still split, with the street names as the PUN writes them).
 
 ## Categories
 
