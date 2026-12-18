@@ -610,11 +610,140 @@
       .map((s) => `<span class="chip ${s}">${STATES[s].icon} ${counts[s]} ${STATES[s].label}</span>`).join("") : "";
     const none = '<span class="none">—</span>';
     const body = rows.map((r) => `<tr class="${r.st}" title="${STATES[r.st].label}">
-        <td class="st">${STATES[r.st].icon}</td><th>${esc(r.k)}</th>
+        <td class="st">${STATES[r.st].icon}</td><th>${wikiKey(r.k, r.ov ?? r.pv)}</th>
         <td>${r.pv == null ? none : esc(r.pv)}${r.site != null ? ` <span class="site" title="Somma delle voci PUN dello stesso sito">(sito: ${esc(r.site)})</span>` : ""}</td>
         ${hasOsm ? `<td>${r.ov == null ? none : esc(r.ov)}</td>` : ""}</tr>`).join("");
     return `${summary ? `<div class="chips">${summary}</div>` : ""}
       <table class="diff-table"><tr><th></th><th>Tag</th><th>PUN</th>${hasOsm ? "<th>OSM</th>" : ""}</tr>${body}</table>`;
+  }
+
+  // ---------------------------------------------------------------- wiki OSM
+  // Ogni chiave della tabella rimanda alla sua pagina nella wiki di OSM; come in iD
+  // l'anteprima (descrizione, immagine, stato) viene dagli elementi Wikibase della
+  // wiki: al passaggio del mouse sui computer, con il pulsante ⓘ sui touch screen.
+  const WIKI = "https://wiki.openstreetmap.org";
+  const WIKI_STATUS = { Q13: "de facto", Q14: "in uso", Q15: "approvato", Q16: "rifiutato", Q17: "in votazione",
+    Q18: "bozza", Q19: "abbandonato", Q20: "proposto", Q5061: "deprecato" };
+  const wikiUrl = (title) => `${WIKI}/wiki/${encodeURIComponent(title.replace(/ /g, "_")).replace(/%3A/g, ":").replace(/%3D/g, "=")}`;
+  const wikiNorm = (t) => t.replace(/_/g, " ").replace(/^(\w)/, (c) => c.toUpperCase());
+
+  function wikiKey(k, v) {
+    const a = { k, v: v == null ? "" : String(v) };
+    return `<a class="wiki-k" href="${esc(wikiUrl(`Key:${k}`))}" target="_blank" rel="noopener" data-wiki="${esc(JSON.stringify(a))}">${esc(k)}</a>`
+      + `<button type="button" class="wiki-i" aria-label="Informazioni sul tag ${esc(k)}" title="Informazioni sul tag">ⓘ</button>`;
+  }
+
+  // Pagine candidate, dalla più specifica: Tag:k=v, Key:k e poi le chiavi "madri"
+  // (socket:type2:output → socket:type2 → socket) per le sottochiavi senza pagina.
+  function wikiTitles(k, v) {
+    const t = [];
+    if (v && !v.includes(";") && v.length <= 100) t.push(`Tag:${k}=${v}`);
+    const parts = k.split(":");
+    for (let i = parts.length; i > 0 && t.length < 5; i--) t.push(`Key:${parts.slice(0, i).join(":")}`);
+    return t;
+  }
+
+  const wikiCache = new Map();
+  function wikiInfo(k, v) {
+    const key = `${k}\u0000${v}`;
+    if (!wikiCache.has(key)) wikiCache.set(key, wikiFetch(k, v).catch((err) => { wikiCache.delete(key); throw err; }));
+    return wikiCache.get(key);
+  }
+  async function wikiFetch(k, v) {
+    const titles = wikiTitles(k, v);
+    const q = new URLSearchParams({ action: "wbgetentities", sites: "wiki", titles: titles.join("|"),
+      props: "descriptions|claims|sitelinks", languages: "it|en", languagefallback: "1",
+      origin: "*", format: "json", formatversion: "2" });
+    const res = await fetch(`${WIKI}/w/api.php?${q}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const byTitle = {};
+    for (const e of Object.values((await res.json()).entities || {}))
+      if (!e.missing && e.sitelinks?.wiki) byTitle[wikiNorm(e.sitelinks.wiki.title)] = e;
+    const i = titles.findIndex((t) => byTitle[wikiNorm(t)]);
+    if (i < 0) return null;
+    const e = byTitle[wikiNorm(titles[i])], claims = e.claims || {};
+    const val = (p) => claims[p]?.[0]?.mainsnak?.datavalue?.value;
+    // P31: pagina della documentazione per lingua (italiana se c'è); P4/P28: immagine; P6: stato.
+    const docs = (claims.P31 || []).map((c) => c.mainsnak?.datavalue?.value).filter(Boolean);
+    const doc = docs.find((d) => d.language === "it") || docs.find((d) => d.language === "en");
+    let image = null;
+    if (val("P4")) image = `https://commons.wikimedia.org/w/index.php?title=Special:Redirect/file/${encodeURIComponent(val("P4"))}&width=240`;
+    else if (val("P28")) image = `${WIKI}/w/index.php?title=Special:Redirect/file/${encodeURIComponent(val("P28"))}&width=240`;
+    const title = e.sitelinks.wiki.title;
+    return { title, exact: i === 0 || (i === 1 && titles[0].startsWith("Tag:")),
+      url: wikiUrl(doc ? doc.text : title), description: e.descriptions?.it?.value || e.descriptions?.en?.value || "",
+      image, status: WIKI_STATUS[val("P6")?.id] || null };
+  }
+
+  function wikiCardHTML(info, k) {
+    if (!info) return `<div class="wiki-card"><div class="wiki-desc">Nessuna documentazione per <b>${esc(k)}</b> nella wiki di OSM.</div>
+      <a href="${esc(wikiUrl(`Key:${k}`))}" target="_blank" rel="noopener">Cerca nella wiki →</a></div>`;
+    return `<div class="wiki-card">
+      ${info.image ? `<img src="${esc(info.image)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
+      <div class="wiki-title">${esc(info.title)}${info.status ? ` <span class="wiki-status">${esc(info.status)}</span>` : ""}</div>
+      ${info.exact ? "" : `<div class="wiki-note">Nessuna pagina per ${esc(k)}: documentazione della chiave più generica.</div>`}
+      ${info.description ? `<div class="wiki-desc">${esc(info.description)}</div>` : ""}
+      <a href="${esc(info.url)}" target="_blank" rel="noopener">Apri nella wiki di OSM →</a></div>`;
+  }
+
+  async function wikiFill(link, target) {
+    const { k, v } = JSON.parse(link.dataset.wiki);
+    target.innerHTML = '<div class="wiki-card"><div class="wiki-desc">Caricamento…</div></div>';
+    let info;
+    try { info = await wikiInfo(k, v); } catch (err) {
+      target.innerHTML = `<div class="wiki-card"><div class="wiki-desc">Wiki di OSM non raggiungibile (${esc(err.message)}).</div></div>`;
+      return;
+    }
+    if (info) link.href = info.url;
+    target.innerHTML = wikiCardHTML(info, k);
+  }
+
+  // Touch: ⓘ apre/chiude l'anteprima in una riga sotto il tag, come in iD.
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest(".wiki-i");
+    if (!b) return;
+    e.preventDefault();
+    const tr = b.closest("tr"), next = tr.nextElementSibling;
+    if (next?.classList.contains("wiki-row")) { next.remove(); b.classList.remove("on"); return; }
+    const row = document.createElement("tr");
+    row.className = "wiki-row";
+    row.innerHTML = `<td colspan="${tr.children.length}"></td>`;
+    tr.after(row);
+    b.classList.add("on");
+    wikiFill(b.previousElementSibling, row.firstChild);
+  });
+
+  // Mouse: anteprima fluttuante dopo un breve indugio sul nome del tag.
+  if (HOVER.matches) {
+    const tip = document.createElement("div");
+    tip.className = "wiki-tip";
+    tip.hidden = true;
+    document.body.appendChild(tip);
+    let showT, hideT, cur = null;
+    const hide = () => { clearTimeout(showT); hideT = setTimeout(() => { tip.hidden = true; cur = null; }, 150); };
+    tip.addEventListener("mouseenter", () => clearTimeout(hideT));
+    tip.addEventListener("mouseleave", hide);
+    // Lo scorrimento del popup sposterebbe il tag sotto l'anteprima: meglio chiuderla.
+    document.addEventListener("scroll", (e) => { if (!tip.contains(e.target)) { tip.hidden = true; cur = null; } }, true);
+    document.addEventListener("mouseover", (e) => {
+      const a = e.target.closest?.(".wiki-k");
+      if (!a || a === cur) return;
+      clearTimeout(hideT); clearTimeout(showT);
+      showT = setTimeout(() => {
+        cur = a;
+        const r = a.getBoundingClientRect();
+        tip.hidden = false;
+        tip.style.left = `${Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8))}px`;
+        const below = r.bottom + 6, h = 260;
+        tip.style.top = below + h < innerHeight ? `${below}px` : "";
+        tip.style.bottom = below + h < innerHeight ? "" : `${innerHeight - r.top + 6}px`;
+        wikiFill(a, tip).then(() => { tip.style.left = `${Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8))}px`; });
+      }, 300);
+    });
+    document.addEventListener("mouseout", (e) => {
+      const a = e.target.closest?.(".wiki-k");
+      if (a && !a.contains(e.relatedTarget)) hide();
+    });
   }
 
   function badges(d) {
