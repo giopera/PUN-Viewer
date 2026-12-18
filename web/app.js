@@ -582,11 +582,12 @@
   const STATES = {
     conflict: { icon: "≠", label: "In conflitto", order: 0 },
     missing: { icon: "+", label: "Manca su OSM", order: 1 },
-    fewer: { icon: "≤", label: "Meno nel PUN (compatibile)", order: 2 },
-    equiv: { icon: "≈", label: "Equivalente", order: 3 },
-    same: { icon: "✓", label: "Uguale", order: 4 },
-    osm: { icon: "·", label: "Solo su OSM", order: 5 },
-    pun: { icon: "·", label: "Solo nel PUN", order: 6 },
+    partial: { icon: "◐", label: "In parte su OSM", order: 2 },
+    fewer: { icon: "≤", label: "Meno nel PUN (compatibile)", order: 3 },
+    equiv: { icon: "≈", label: "Equivalente", order: 4 },
+    same: { icon: "✓", label: "Uguale", order: 5 },
+    osm: { icon: "·", label: "Solo su OSM", order: 6 },
+    pun: { icon: "·", label: "Solo nel PUN", order: 7 },
   };
 
   function diffTable(ptags, otags, serverDiff, hasOsm) {
@@ -606,7 +607,7 @@
     }).sort((a, b) => STATES[a.st].order - STATES[b.st].order || a.k.localeCompare(b.k));
     const counts = {};
     rows.forEach((r) => (counts[r.st] = (counts[r.st] || 0) + 1));
-    const summary = hasOsm ? ["conflict", "missing", "fewer", "equiv", "same"].filter((s) => counts[s])
+    const summary = hasOsm ? ["conflict", "missing", "partial", "fewer", "equiv", "same"].filter((s) => counts[s])
       .map((s) => `<span class="chip ${s}">${STATES[s].icon} ${counts[s]} ${STATES[s].label}</span>`).join("") : "";
     const none = '<span class="none">—</span>';
     const body = rows.map((r) => `<tr class="${r.st}" title="${STATES[r.st].label}">

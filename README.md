@@ -82,13 +82,14 @@ fallback, whose export splits locations, the PUN counts of all entries
 sharing an OSM object are summed before comparing.
 
 **`ref:EU:EVSE`** is compared without the charging point numbers, so OSM may
-hold the station id, all EVSE ids or only some of them. It is also compatible
-with a station id in another notation or with an older operator code
-(`IT-BEC-EE005658` for `IT*PLN*EE005658*1`). The same comparison finds `ref`
-matches.
+hold the station ids or all the EVSE ids. The same stations in another
+notation or with an older operator code (`IT-BEC-EE005658` for
+`IT*PLN*EE005658*1`) are `equiv`. When OSM and PUN have only some stations
+in common, the state is `partial`, which makes the tag status `missing`
+(OSM lacks some PUN stations). The same comparison finds `ref` matches.
 
 The `diff` field gives each differing key as `[pun, osm, state]` with state `missing`,
-`equiv`, `fewer` or `conflict`.
+`partial`, `equiv`, `fewer` or `conflict`.
 
 **`ambiguous`: other OSM objects were almost equally good candidates.** The best
 one is assigned and the others are listed in `candidates` (with coordinates).
