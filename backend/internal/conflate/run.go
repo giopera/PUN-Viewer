@@ -110,6 +110,11 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (Stats, er
 			rows.Close()
 			return nil, err
 		}
+		if r.tags == nil {
+			r.tags = Tags{}
+		}
+		// Snapshots imported before December 2026 still carry ref and suffixed EVSE ids.
+		r.tags = NormalizePUNTags(r.tags)
 		pun[ref] = r
 		punOrder = append(punOrder, ref)
 	}
@@ -279,15 +284,15 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (Stats, er
 	source, ok := atpState["source"]
 	splitSource := !ok || source == "atp"
 	combined := map[OSMKey]Tags{}
+	group := map[OSMKey][]string{}
+	for _, m := range matches {
+		group[m.c.OSM] = append(group[m.c.OSM], m.c.PUN)
+	}
+	for _, ref := range sharedOrder {
+		c := shared[ref]
+		group[c.OSM] = append(group[c.OSM], ref)
+	}
 	if splitSource {
-		group := map[OSMKey][]string{}
-		for _, m := range matches {
-			group[m.c.OSM] = append(group[m.c.OSM], m.c.PUN)
-		}
-		for _, ref := range sharedOrder {
-			c := shared[ref]
-			group[c.OSM] = append(group[c.OSM], ref)
-		}
 		for k, refs := range group {
 			if len(refs) > 1 {
 				sets := make([]Tags, len(refs))
@@ -326,7 +331,11 @@ func Run(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool) (Stats, er
 				if c, ok := combined[*r.okey]; ok {
 					base = c
 				}
-				st, diff := TagCheck(base, o.tags)
+				// Locations read directly from PUN have their charging points
+				// counted (capacity = number of EVSE ids): when one location is
+				// the whole OSM object, its capacity must match exactly.
+				exact := !splitSource && len(group[*r.okey]) == 1
+				st, diff := TagCheckCounted(base, o.tags, exact)
 				r.tagStatus, r.diff = &st, diff
 				tagCounts[st]++
 			}

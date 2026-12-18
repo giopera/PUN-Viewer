@@ -25,13 +25,16 @@ func TestGroup(t *testing.T) {
 	}
 	tags := rows[0].Tags
 	want := map[string]string{"capacity": "2", "socket:type2": "2", "socket:type2:output": "22.1 kW",
-		"ref:EU:EVSE": "IT*PLN*EE000470*1;IT*PLN*EE000470*2", "opening_hours": "24/7", "authentication:nfc": "yes",
-		"charging_station:output": "22.1 kW", "operator": "BEC", "ref": "L1", "addr:city": "Solagna"}
+		"ref:EU:EVSE": "IT*PLN*EE000470", "opening_hours": "24/7", "authentication:nfc": "yes",
+		"charging_station:output": "22.1 kW", "operator": "BEC", "addr:city": "Solagna"}
 	for k, v := range want {
 		if tags[k] != v {
 			b, _ := json.Marshal(tags)
 			t.Fatalf("%s = %v, want %s (%s)", k, tags[k], v, b)
 		}
+	}
+	if _, ok := tags["ref"]; ok || rows[0].Ref != "L1" {
+		t.Error("the location id is the row key, not a ref tag")
 	}
 	if rows[0].Lon != 11.7 || rows[0].Lat != 45.8 {
 		t.Error("coords")

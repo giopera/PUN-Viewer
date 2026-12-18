@@ -8,8 +8,9 @@ package pun
 //   - charging points (EVSEs) are grouped into locations across the whole
 //     dataset. The spider groups per request batch of 100 and All The Places
 //     then drops repeated refs, so most locations lose charging points;
-//   - the EVSE ids are kept as ref:EU:EVSE, and capacity is the number of
-//     charging points (the OSM meaning), not the number of sockets.
+//   - capacity is the number of charging points (the OSM meaning), counted
+//     from their EVSE ids, not the number of sockets; ref:EU:EVSE holds the
+//     station ids (the EVSE ids without their *1, *2... suffix).
 //
 // The API is the one the public PUN map uses: anonymous AWS Cognito
 // credentials, SigV4-signed requests.
@@ -28,7 +29,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +36,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/giopera/pun-viewer/backend/internal/config"
+	"github.com/giopera/pun-viewer/backend/internal/conflate"
 	"github.com/giopera/pun-viewer/backend/internal/netx"
 	"github.com/giopera/pun-viewer/backend/internal/pyval"
 )
@@ -333,7 +334,6 @@ func LocationTags(evses []map[string]any) map[string]any {
 			tags["socket:"+key+":output"] = kw(best)
 		}
 	}
-	tags["capacity"] = strconv.Itoa(len(evses)) // one vehicle per charging point (EVSE)
 	if maxKW > 0 {
 		tags["charging_station:output"] = kw(maxKW)
 	}
@@ -349,13 +349,23 @@ func LocationTags(evses []map[string]any) map[string]any {
 			idset[pyval.Str(id)] = true
 		}
 	}
+	// capacity is the number of charging points (one vehicle each), counted
+	// from their EVSE ids when every charging point has one.
+	capacity := len(evses)
+	if len(idset) > 0 && len(idset) == len(evses) {
+		capacity = len(idset)
+	}
+	tags["capacity"] = strconv.Itoa(capacity)
 	if len(idset) > 0 {
 		ids := make([]string, 0, len(idset))
 		for id := range idset {
 			ids = append(ids, id)
 		}
-		sort.Strings(ids)
-		tags["ref:EU:EVSE"] = strings.Join(ids, ";")
+		// OSM gets the station ids: IT*PLN*EE000470*1;IT*PLN*EE000470*2
+		// becomes IT*PLN*EE000470 (the charging points are counted in capacity).
+		if n := conflate.NormalizeEVSE(strings.Join(ids, ";")); n != "" {
+			tags["ref:EU:EVSE"] = n
+		}
 	}
 	return tags
 }
@@ -398,8 +408,7 @@ func Group(evses []map[string]any) []Row {
 		if !ok1 || !ok2 || lon < -180 || lon > 180 || lat < -90 || lat > 90 {
 			continue
 		}
-		tags := LocationTags(items)
-		tags["ref"] = id
+		tags := LocationTags(items) // the location id is the row key, not a tag
 		rows = append(rows, Row{Ref: id, Lon: lon, Lat: lat, Tags: tags})
 	}
 	return rows

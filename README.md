@@ -35,7 +35,7 @@ catch-up done) no comparison is built.
 
 | Source | What | How often |
 | --- | --- | --- |
-| PUN public API, read directly (`backend/internal/pun/punapi.go`) | One feature per PUN location with all its charging points: operator, sockets, power, `capacity` (number of charging points) and `ref:EU:EVSE` | Daily (`PUN_CHECK_INTERVAL`). Same API and tag mapping as the All The Places spider, but charging points are grouped across the whole dataset: the spider groups per batch of 100 and drops the rest, so about 24k of 33k locations lose charging points there. |
+| PUN public API, read directly (`backend/internal/pun/punapi.go`) | One feature per PUN location with all its charging points: operator, sockets, power, `capacity` (number of charging points, counted from their EVSE ids) and `ref:EU:EVSE` (station ids: the EVSE ids without the `*1`, `*2`... charging point number) | Daily (`PUN_CHECK_INTERVAL`). Same API and tag mapping as the All The Places spider, but charging points are grouped across the whole dataset: the spider groups per batch of 100 and drops the rest, so about 24k of 33k locations lose charging points there. |
 | [All The Places](https://www.alltheplaces.xyz/), spider `piattaforma_unica_nazionale_it` (fallback, used when the direct import has failed for `PUN_FALLBACK_HOURS`) | One feature per PUN location, with operator, sockets, power, capacity and access tags in OSM style | ATP runs **weekly** (starts on Saturday and is published a few days later). We check `runs/latest.json` every 6 h and download only this spider's GeoJSON. |
 | [OSM updater](https://github.com/giopera/osm-updater) feed `cscs_charging` | `amenity=charging_station` and `man_made=charge_point` (nodes, ways, relations) inside the Italian border, from the openstreetmap.fr Italy extract and minutely diffs | Every minute (the updater's replication) |
 
@@ -51,7 +51,7 @@ several categories at once (for example "near", "tag conflict" and "ambiguous").
 
 | Type | Meaning |
 | --- | --- |
-| `ref` | The OSM object carries the PUN reference (`ref:PUN`, `ref:pun`, `pun:ref`). |
+| `ref` | The OSM object carries the PUN reference (`ref:PUN`, `ref:pun`, `pun:ref`) or the same station in `ref:EU:EVSE`. |
 | `near` | An OSM object within 50 m. |
 | `probable` | 50 to 150 m apart, accepted only because the operator (or, without an operator, the sockets) agree. |
 | `shared` | Within 50 m of an OSM object that is already matched to another PUN station with a compatible operator. OSM maps several PUN locations (for example, separate columns at one car park) as one feature. |
@@ -66,13 +66,28 @@ several categories at once (for example "near", "tag conflict" and "ambiguous").
 | `missing` | OSM lacks some tags that PUN has, with no conflicting values. |
 | `conflict` | At least one tag has a different value on both sides: an unrelated operator, a different power output, more sockets or capacity in PUN than on OSM, different opening hours or authentication/payment values. |
 
-A PUN count (capacity, `socket:*`) *lower* than OSM's is not a conflict
-(`fewer`): PUN may not list every charging point of a site. With the
-All The Places fallback, whose export splits locations, the PUN counts of all
-entries sharing an OSM object are summed before comparing. `ref:EU:EVSE` is
-compatible when OSM names the same charge point, also as a station id in
-another notation (`IT-BEC-EE005658` for `IT*PLN*EE005658*1`). The `diff`
-field gives each differing key as `[pun, osm, state]` with state `missing`,
+**PUN tags.** The PUN location id is the row key (`pun:<id>`), not a tag:
+there is no `ref=*`. `ref:EU:EVSE` holds the station ids: the EVSE ids
+without their charging point number (`IT*PLN*EE000470*1;IT*PLN*EE000470*2`
+becomes `IT*PLN*EE000470`; also `*01*2`, `_1` forms), and `capacity` is the
+number of charging points those ids name.
+
+**Capacity.** When the OSM object is one PUN location read directly from
+PUN, its capacity must equal the counted charging points: a different value
+on OSM, higher or lower, is a `conflict`. Otherwise (several PUN locations on
+one OSM object, or the All The Places fallback, which undercounts) a PUN
+count lower than OSM's is only `fewer`: PUN may not list every charging point
+of a site. The same holds for `socket:*` counts. With the All The Places
+fallback, whose export splits locations, the PUN counts of all entries
+sharing an OSM object are summed before comparing.
+
+**`ref:EU:EVSE`** is compared without the charging point numbers, so OSM may
+hold the station id, all EVSE ids or only some of them. It is also compatible
+with a station id in another notation or with an older operator code
+(`IT-BEC-EE005658` for `IT*PLN*EE005658*1`). The same comparison finds `ref`
+matches.
+
+The `diff` field gives each differing key as `[pun, osm, state]` with state `missing`,
 `equiv`, `fewer` or `conflict`.
 
 **`ambiguous`: other OSM objects were almost equally good candidates.** The best

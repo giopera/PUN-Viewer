@@ -42,9 +42,23 @@ var RefKeys = []string{"ref:PUN", "ref:pun", "pun:ref", "ref:IT:PUN"}
 // EVSEKey holds EU EVSE ids (IT*PLN*EE000470*1;...), one per charging point.
 const EVSEKey = "ref:EU:EVSE"
 
+// NormalizePUNTags drops the internal PUN location ref (kept as the row key,
+// not a tag for OSM) and writes ref:EU:EVSE as station ids (no *N suffix).
+func NormalizePUNTags(t Tags) Tags {
+	delete(t, "ref")
+	if v, ok := t[EVSEKey]; ok && !pyval.Empty(v) {
+		if n := NormalizeEVSE(pyval.Str(v)); n != "" {
+			t[EVSEKey] = n
+		} else {
+			delete(t, EVSEKey)
+		}
+	}
+	return t
+}
+
 // ModelVersion: bump when the meaning of the result table changes; the worker
 // then rebuilds the comparison on start-up instead of waiting for new data.
-const ModelVersion = 2
+const ModelVersion = 3
 
 func set(items ...string) map[string]bool {
 	m := make(map[string]bool, len(items))
@@ -75,21 +89,70 @@ func setEqual(a, b map[string]bool) bool {
 	return true
 }
 
-// EVSEIDs gives the normalised EVSE ids of a ref:EU:EVSE value (the '*'
-// separators are optional).
+var (
+	shortNumber = regexp.MustCompile(`^\d{1,3}$`)
+	// A charging point number written with an underscore: E24BZ8699D_1.
+	underscoreSuffix = regexp.MustCompile(`_\d{1,3}$`)
+)
+
+// EVSEStation strips the charging point number from one EVSE id, so that it
+// names the station: IT*PLN*EE000470*2 gives IT*PLN*EE000470. Some operators
+// add two numbers (ITREPEGSP00935*1*1, IT*PWY*EP0101*01*2); all trailing
+// short numbers go, but never the country, operator code and station part,
+// so IT*ABC*12345*1 gives IT*ABC*12345.
+func EVSEStation(id string) string {
+	id = strings.TrimSpace(id)
+	parts := strings.Split(id, "*")
+	keep := 1 // the station part
+	if len(parts) >= 2 && isAlpha2(parts[0]) {
+		keep = 2 // country
+		if len(parts) >= 3 && len(parts[1]) == 3 {
+			keep = 3 // and operator code (PLN, ENX, ...)
+		}
+	}
+	for len(parts) > keep && shortNumber.MatchString(parts[len(parts)-1]) {
+		parts = parts[:len(parts)-1]
+	}
+	last := len(parts) - 1
+	for last >= keep-1 && underscoreSuffix.MatchString(parts[last]) {
+		stripped := underscoreSuffix.ReplaceAllString(parts[last], "")
+		if len(stripped) < 3 {
+			break
+		}
+		parts[last] = stripped
+	}
+	return strings.Join(parts, "*")
+}
+
+// NormalizeEVSE rewrites a ref:EU:EVSE value as its station ids: the *1, *2...
+// suffixes are removed and repeated ids listed once, sorted.
+// "IT*PLN*EE000470*1;IT*PLN*EE000470*2" becomes "IT*PLN*EE000470".
+func NormalizeEVSE(value string) string {
+	seen := map[string]bool{}
+	var out []string
+	for _, v := range strings.Split(value, ";") {
+		if v = EVSEStation(v); v != "" && !seen[v] {
+			seen[v] = true
+			out = append(out, v)
+		}
+	}
+	sort.Strings(out)
+	return strings.Join(out, ";")
+}
+
+// EVSEIDs gives the station ids of a ref:EU:EVSE value, upper case and
+// without separators ("IT*PLN*EE000470*1" and "ITPLNEE000470" are the same).
 func EVSEIDs(value any) map[string]bool {
 	out := map[string]bool{}
 	if !pyval.Truthy(value) {
 		return out
 	}
 	for _, v := range strings.Split(pyval.Str(value), ";") {
-		v = strings.TrimSpace(v)
-		if v == "" {
-			continue
+		v = strings.ToUpper(EVSEStation(v))
+		v = evseSep.ReplaceAllString(v, "")
+		if v != "" {
+			out[v] = true
 		}
-		v = strings.ToUpper(v)
-		v = strings.ReplaceAll(strings.ReplaceAll(v, "*", ""), "-", "")
-		out[v] = true
 	}
 	return out
 }
@@ -108,19 +171,22 @@ func isAlpha2(s string) bool {
 	return true
 }
 
-// EVSECores gives the charge point part of each id, without country, operator
-// and EVSE suffix. OSM often holds the station id rather than the EVSE ids,
+// EVSECores gives the station part of each id, without the charging point
+// suffix, the country and the operator code. OSM often holds the station id
 // written with other separators or an older operator code: IT-BEC-EE005658 and
-// IT*PLN*EE005658*1 both give E005658 (the 'E' that marks an EVSE id is dropped).
+// IT*PLN*EE005658*1 both give E005658 (the 'E' that marks an EVSE id is
+// dropped). Ids with no operator code keep their whole station part
+// (IT*REVETACR2243621S1147*1 gives REVETACR2243621S1147), and short numeric
+// leftovers (under 4 characters) are ignored, so two unrelated ids never
+// match on a bare "1".
 func EVSECores(value any) map[string]bool {
 	out := map[string]bool{}
-	s := ""
-	if pyval.Truthy(value) {
-		s = pyval.Str(value)
+	if !pyval.Truthy(value) {
+		return out
 	}
-	for _, v := range strings.Split(s, ";") {
+	for _, v := range strings.Split(pyval.Str(value), ";") {
 		var parts []string
-		for _, p := range evseSep.Split(strings.ToUpper(strings.TrimSpace(v)), -1) {
+		for _, p := range evseSep.Split(strings.ToUpper(EVSEStation(v)), -1) {
 			if p != "" {
 				parts = append(parts, p)
 			}
@@ -128,15 +194,20 @@ func EVSECores(value any) map[string]bool {
 		if len(parts) == 0 {
 			continue
 		}
-		core := parts[0]
-		if len(parts) >= 3 && isAlpha2(parts[0]) {
-			core = parts[2]
-		}
-		if len(parts) == 2 && isAlpha2(parts[0]) {
-			core = parts[1]
+		var core string
+		switch {
+		case len(parts) >= 3 && isAlpha2(parts[0]) && len(parts[1]) == 3:
+			core = strings.Join(parts[2:], "")
+		case len(parts) >= 2 && isAlpha2(parts[0]):
+			core = strings.Join(parts[1:], "")
+		default:
+			core = strings.Join(parts, "")
 		}
 		if strings.HasPrefix(core, "E") && len(core) > 1 {
 			core = core[1:]
+		}
+		if len(core) < 4 {
+			continue
 		}
 		out[core] = true
 	}
@@ -437,7 +508,13 @@ type Diff map[string][3]any
 
 // TagCheck compares the PUN tags with the OSM tags and returns the status
 // ("ok", "missing" or "conflict") and the differences.
-func TagCheck(pun, osm Tags) (string, Diff) {
+func TagCheck(pun, osm Tags) (string, Diff) { return TagCheckCounted(pun, osm, false) }
+
+// TagCheckCounted is TagCheck where exactCapacity says that the PUN capacity
+// is the counted number of charging points of the whole site (one complete
+// PUN location for this OSM object). OSM must then have the same capacity: a
+// higher one is a conflict too, not just "fewer".
+func TagCheckCounted(pun, osm Tags, exactCapacity bool) (string, Diff) {
 	diff := Diff{}
 	keys := make([]string, 0, len(pun))
 	for k := range pun {
@@ -454,7 +531,11 @@ func TagCheck(pun, osm Tags) (string, Diff) {
 			diff[k] = [3]any{pv, nil, "missing"}
 			continue
 		}
-		if st := CompareValue(k, pyval.Str(pv), pyval.Str(ov)); st != "same" {
+		st := CompareValue(k, pyval.Str(pv), pyval.Str(ov))
+		if st == "fewer" && k == "capacity" && exactCapacity {
+			st = "conflict"
+		}
+		if st != "same" {
 			diff[k] = [3]any{pv, ov, st}
 		}
 	}
