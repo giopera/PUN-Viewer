@@ -14,6 +14,7 @@ import (
 	"github.com/giopera/pun-viewer/backend/internal/config"
 	"github.com/giopera/pun-viewer/backend/internal/db"
 	"github.com/giopera/pun-viewer/backend/internal/pyval"
+	"github.com/giopera/pun-viewer/backend/internal/street"
 )
 
 // Row is one PUN location.
@@ -46,6 +47,12 @@ func Store(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, rows []R
 		return false, err
 	}
 
+	// Street names: addr:street (with its DUG, from the OSM streets nearby
+	// when known) and addr:housenumber, from the PUN address.
+	near, err := street.Cached(ctx, pool)
+	if err != nil {
+		return false, err
+	}
 	seen := map[string]bool{}
 	src := make([][]any, 0, len(rows))
 	for _, r := range rows {
@@ -53,6 +60,7 @@ func Store(ctx context.Context, cfg *config.Config, pool *pgxpool.Pool, rows []R
 			continue
 		}
 		seen[r.Ref] = true
+		street.Apply(r.Tags, near[r.Ref])
 		b, err := json.Marshal(r.Tags)
 		if err != nil {
 			return false, err

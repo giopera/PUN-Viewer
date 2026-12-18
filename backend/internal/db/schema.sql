@@ -50,3 +50,14 @@ CREATE INDEX IF NOT EXISTS result_type_idx ON result (match_type);
 ALTER TABLE result ADD COLUMN IF NOT EXISTS tag_status text;
 ALTER TABLE result ADD COLUMN IF NOT EXISTS ambiguous boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS result_tag_idx ON result (tag_status);
+
+-- Names of the OSM streets near each PUN station (from the OSM updater's
+-- POST /v1/nearby), to complete PUN street names that lack their DUG.
+-- candidates: [{"name": "Via Roma", "d": 12.5}, ...], nearest first.
+CREATE TABLE IF NOT EXISTS street_lookup (
+    ref               text PRIMARY KEY,
+    geom              geometry(Point, 4326) NOT NULL,
+    candidates        jsonb NOT NULL,
+    extract_timestamp timestamptz,
+    checked_at        timestamptz NOT NULL DEFAULT now()
+);

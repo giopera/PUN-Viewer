@@ -32,6 +32,12 @@ type Config struct {
 	UpdaterToken         string
 	OSMFeedName          string
 	FeedRegisterInterval int
+	// Street names: DUG completed from the OSM streets near each station
+	// (the updater's POST /v1/nearby). StreetLookup=false turns it off.
+	StreetLookup        bool
+	StreetRadiusM       float64
+	StreetRefreshDays   int
+	StreetCheckInterval int
 
 	// Conflation
 	MatchRadiusM        float64
@@ -95,6 +101,10 @@ func Load() *Config {
 		UpdaterToken:         env("UPDATER_TOKEN", ""),
 		OSMFeedName:          env("OSM_FEED_NAME", "cscs_charging"),
 		FeedRegisterInterval: envInt("FEED_REGISTER_INTERVAL", 3600),
+		StreetLookup:         env("STREET_LOOKUP", "true") == "true",
+		StreetRadiusM:        envFloat("STREET_RADIUS_M", 150),
+		StreetRefreshDays:    envInt("STREET_REFRESH_DAYS", 30),
+		StreetCheckInterval:  envInt("STREET_CHECK_INTERVAL", 3600),
 
 		MatchRadiusM:        envFloat("MATCH_RADIUS_M", 150),
 		NearRadiusM:         envFloat("NEAR_RADIUS_M", 50),
