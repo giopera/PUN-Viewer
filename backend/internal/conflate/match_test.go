@@ -170,6 +170,15 @@ func TestEVSECoresNoOperatorCode(t *testing.T) {
 	if CompareValue(EVSEKey, "IT*PLN*EE000470", "IT*PLN*EE000470*1;IT*PLN*EE000470*2") != "equiv" {
 		t.Error("station id vs EVSE ids")
 	}
+	if v := CompareValue(EVSEKey, "IT*PLN*EE001559;IT*PLN*EE001587", "IT-BEC-EE001559"); v != "partial" {
+		t.Error("OSM lists only one of two stations:", v)
+	}
+	if v := CompareValue(EVSEKey, "IT*PLN*EE001559", "IT-BEC-EE001559"); v != "equiv" {
+		t.Error("old operator code, same station:", v)
+	}
+	if st, _ := TagCheck(Tags{EVSEKey: "IT*PLN*EE001559;IT*PLN*EE001587"}, Tags{EVSEKey: "IT-BEC-EE001559"}); st != "missing" {
+		t.Error("partial counts as missing", st)
+	}
 }
 
 func TestCountedCapacity(t *testing.T) {

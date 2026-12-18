@@ -58,7 +58,7 @@ func NormalizePUNTags(t Tags) Tags {
 
 // ModelVersion: bump when the meaning of the result table changes; the worker
 // then rebuilds the comparison on start-up instead of waiting for new data.
-const ModelVersion = 3
+const ModelVersion = 4
 
 func set(items ...string) map[string]bool {
 	m := make(map[string]bool, len(items))
@@ -441,7 +441,8 @@ func isCount(key string) bool {
 }
 
 // CompareValue returns "same", "equiv" (same meaning, written differently),
-// "fewer" (PUN count lower) or "conflict".
+// "fewer" (PUN count lower), "partial" (ref:EU:EVSE: only some stations in
+// common) or "conflict".
 func CompareValue(key, pv, ov string) string {
 	if strings.TrimSpace(pv) == strings.TrimSpace(ov) {
 		return "same"
@@ -475,10 +476,15 @@ func CompareValue(key, pv, ov string) string {
 		if setEqual(a, b) {
 			return "equiv"
 		}
-		// OSM may list only some charging points, or the station id instead of
-		// the EVSE ids: compatible as long as they name the same charge point.
-		if intersects(a, b) || intersects(EVSECores(pv), EVSECores(ov)) {
+		// The same stations written with another separator or an older
+		// operator code (IT-BEC-EE001559 for IT*PLN*EE001559) are equivalent;
+		// sharing only some stations is "partial".
+		ca, cb := EVSECores(pv), EVSECores(ov)
+		if len(ca) > 0 && setEqual(ca, cb) {
 			return "equiv"
+		}
+		if intersects(a, b) || intersects(ca, cb) {
+			return "partial"
 		}
 		return "conflict"
 	}
@@ -544,7 +550,7 @@ func TagCheckCounted(pun, osm Tags, exactCapacity bool) (string, Diff) {
 		if d[2] == "conflict" {
 			return "conflict", diff
 		}
-		if d[2] == "missing" {
+		if d[2] == "missing" || d[2] == "partial" { // OSM lacks some PUN stations
 			status = "missing"
 		}
 	}
