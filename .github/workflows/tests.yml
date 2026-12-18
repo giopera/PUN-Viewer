@@ -21,8 +21,11 @@ jobs:
       DATABASE_URL: postgresql://pun:pun@localhost:5432/pun
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-go@v5
         with:
-          python-version: "3.13"
-      - run: pip install -e "backend[test]"
-      - run: pytest -q backend/tests
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - run: go vet ./...
+        working-directory: backend
+      - run: go test -count=1 ./...
+        working-directory: backend
