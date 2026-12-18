@@ -129,3 +129,58 @@ func TestScore(t *testing.T) {
 		t.Error(s)
 	}
 }
+
+func TestNormalizeEVSE(t *testing.T) {
+	cases := map[string]string{
+		"IT*PLN*EE000470*1;IT*PLN*EE000470*2":   "IT*PLN*EE000470",
+		"IT*PLN*EE000470*2; IT*PLN*EE000471*1;": "IT*PLN*EE000470;IT*PLN*EE000471",
+		"IT-BEC-EE005658":                       "IT-BEC-EE005658",
+		"IT*ELE*EIT*ZEI*EITETPE3000483*12":      "IT*ELE*EIT*ZEI*EITETPE3000483",
+	}
+	for in, want := range cases {
+		if got := NormalizeEVSE(in); got != want {
+			t.Errorf("NormalizeEVSE(%q) = %q, want %q", in, got, want)
+		}
+	}
+	got := NormalizePUNTags(Tags{"ref": "L1", EVSEKey: "IT*PLN*EE000470*2;IT*PLN*EE000470*1", "capacity": "2"})
+	if _, ok := got["ref"]; ok || got[EVSEKey] != "IT*PLN*EE000470" || got["capacity"] != "2" {
+		t.Error(got)
+	}
+}
+
+// Ids without a separate operator code used to reduce to their *N suffix,
+// so any two of them matched on a bare "1".
+func TestEVSECoresNoOperatorCode(t *testing.T) {
+	a, b := EVSECores("IT*REVETACR2243621S1147*1"), EVSECores("IT*REVETACR2243621S1138*1")
+	if intersects(a, b) || !a["REVETACR2243621S1147"] {
+		t.Errorf("%v %v", a, b)
+	}
+	if len(EVSECores("RS202125S018*1")) != 1 || intersects(EVSECores("RS202125S018*1"), EVSECores("RS202125S019*1")) {
+		t.Error("RS ids")
+	}
+	if !EVSECores("IT*ATE*E000709*1")["000709"] {
+		t.Error("numeric station ids still match")
+	}
+	if len(EVSECores("1;*2")) != 0 {
+		t.Error("bare numbers must not match")
+	}
+	if CompareValue(EVSEKey, "IT*REVETACR2243621S1147", "IT*REVETACR2243621S1138*1") != "conflict" {
+		t.Error("different stations")
+	}
+	if CompareValue(EVSEKey, "IT*PLN*EE000470", "IT*PLN*EE000470*1;IT*PLN*EE000470*2") != "equiv" {
+		t.Error("station id vs EVSE ids")
+	}
+}
+
+func TestCountedCapacity(t *testing.T) {
+	pun, osm := Tags{"capacity": "2"}, Tags{"capacity": "4"}
+	if st, d := TagCheckCounted(pun, osm, false); st != "ok" || d["capacity"][2] != "fewer" {
+		t.Error("uncounted PUN capacity lower than OSM is only fewer", st, d)
+	}
+	if st, d := TagCheckCounted(pun, osm, true); st != "conflict" || d["capacity"][2] != "conflict" {
+		t.Error("counted PUN capacity must match OSM", st, d)
+	}
+	if st, _ := TagCheckCounted(pun, Tags{"capacity": "2"}, true); st != "ok" {
+		t.Error("same capacity")
+	}
+}

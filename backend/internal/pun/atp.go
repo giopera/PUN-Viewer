@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/giopera/pun-viewer/backend/internal/config"
+	"github.com/giopera/pun-viewer/backend/internal/conflate"
 	"github.com/giopera/pun-viewer/backend/internal/db"
 	"github.com/giopera/pun-viewer/backend/internal/netx"
 	"github.com/giopera/pun-viewer/backend/internal/pyval"
@@ -62,7 +63,7 @@ func ParseFeatures(path string) ([]Row, error) {
 			}
 			tags[k] = v
 		}
-		out = append(out, Row{Ref: pyval.Str(ref), Lon: lon, Lat: lat, Tags: tags})
+		out = append(out, Row{Ref: pyval.Str(ref), Lon: lon, Lat: lat, Tags: conflate.NormalizePUNTags(tags)})
 	}
 	return out, nil
 }
