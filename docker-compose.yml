@@ -7,7 +7,7 @@
 #
 # Start with:  docker compose up -d
 # The API listens on 127.0.0.1:${API_PORT:-8080}; point your reverse proxy
-# (api.giope.re) at it.
+# (api.charging.giope.re) at it.
 name: pun-viewer
 
 x-app: &app
