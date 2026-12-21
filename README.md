@@ -6,7 +6,7 @@ finds the matching OSM charging station (if any), keeps **both positions**,
 and records the **type of match** and the tags that differ.
 
 - **Web panel:** <https://charging.giope.re> (static site in `web/`, served by GitHub Pages)
-- **API:** <https://api.charging.giope.re> (`backend/`, run with Docker Compose)
+- **API:** <https://api-charging.giope.re> (`backend/`, run with Docker Compose)
 
 The server runs two separate stacks:
 
@@ -168,7 +168,7 @@ listens on `127.0.0.1:8080`. Point your reverse proxy at it, for example:
 
 ```nginx
 server {
-    server_name api.charging.giope.re;
+    server_name api-charging.giope.re;
     location / { proxy_pass http://127.0.0.1:8080; proxy_set_header Host $host;
                  proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
                  proxy_set_header X-Forwarded-Proto $scheme; }
@@ -176,7 +176,7 @@ server {
 ```
 
 ```caddy
-api.charging.giope.re {
+api-charging.giope.re {
     reverse_proxy 127.0.0.1:8080
 }
 ```
