@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Ricarica (CSCS) · Punti di ricarica e OpenStreetMap</title>
   <meta name="description" content="Confronto tra la Piattaforma Unica Nazionale (PUN) dei punti di ricarica e OpenStreetMap.">
+  <script>/* Tema scelto su un sito di giope.re, altrimenti quello del sistema (vedi ui.js). */
+    document.documentElement.dataset.theme = (document.cookie.match(/(?:^|; )giope_theme=(light|dark)/) || [])[1]
+      || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
   <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="style.css">

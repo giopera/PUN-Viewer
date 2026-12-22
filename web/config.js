@@ -8,6 +8,7 @@ window.PUN_VIEWER_CONFIG = {
   // (gestiti da app.js), nessuna cache lato server o proxy dei tile.
   maptilerKey: "WaijOQrVc5WJRYoGXHQb",
   maptilerMap: "openstreetmap",
+  maptilerMapDark: "openstreetmap-dark", // tema scuro
   // Senza chiave: tile vettoriali ufficiali di OpenStreetMap (Shortbread, stile CC0
   // "colorful"; stile, sprite e font copiati in basemap/).
   fallbackStyleUrl: "basemap/colorful.json",

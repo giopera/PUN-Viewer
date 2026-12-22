@@ -136,9 +136,13 @@
     return g.getImageData(0, 0, w, h);
   }
 
+  // Disegnate quando servono, anche dopo un cambio della mappa di base.
+  const ARROWS = Object.fromEntries([...MATCH, ["alt", AMB_COLOR]].map(([t, color]) => ["arrow-" + t, color]));
+  map.on("styleimagemissing", ({ id }) => {
+    if (ARROWS[id] && !map.hasImage(id)) map.addImage(id, arrowImage(ARROWS[id]), { pixelRatio: ARROW.ratio });
+  });
+
   map.on("load", () => {
-    for (const [t, color] of MATCH) map.addImage("arrow-" + t, arrowImage(color), { pixelRatio: ARROW.ratio });
-    map.addImage("arrow-alt", arrowImage(AMB_COLOR), { pixelRatio: ARROW.ratio });
     for (const id of ["stations", "links", "arrows", "osmpos"]) map.addSource(id, { type: "geojson", data: empty });
 
     // Linea continua PUN → OSM con la punta di freccia sull'oggetto OSM.
@@ -405,7 +409,7 @@
 
   // Grafico ad anelli concentrici con il totale al centro:
   //  esterno = abbinamento, centrale = stato dei tag, interno = stazioni ambigue.
-  const PIE_TAG_COLOR = { ok: "#4ade80", missing: TAG_COLOR.missing, conflict: TAG_COLOR.conflict, none: "#e2e8f0" };
+  const PIE_TAG_COLOR = { ok: "#4ade80", missing: TAG_COLOR.missing, conflict: TAG_COLOR.conflict, none: "var(--line)" };
   function ring(r, outer, inner, parts, total) {
     let angle = -Math.PI / 2, out = "";
     const p = (rad, a) => `${(r + rad * Math.cos(a)).toFixed(2)} ${(r + rad * Math.sin(a)).toFixed(2)}`;
@@ -429,13 +433,13 @@
     const tagParts = TAGS.map(([t]) => [PIE_TAG_COLOR[t], tags[t] || 0]);
     const paths = ring(r, r, r1 + 1, counts.map(([t, n]) => [COLOR[t], n]), total)
       + ring(r, r1, r2 + 1, tagParts, total)
-      + `<circle cx="${r}" cy="${r}" r="${(r2 + r3) / 2}" fill="none" stroke="#f1f5f9" stroke-width="${r2 - r3}"/>`
+      + `<circle cx="${r}" cy="${r}" r="${(r2 + r3) / 2}" class="track" stroke-width="${r2 - r3}"/>`
       + ring(r, r2, r3, [[AMB_COLOR, amb]], total);
     const size = r * 2;
     const el = document.createElement("div");
     el.className = "pie";
     el.innerHTML = `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
-      <circle cx="${r}" cy="${r}" r="${r}" fill="#fff"/>${paths}
+      <circle cx="${r}" cy="${r}" r="${r}" class="bg"/>${paths}
       <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" font-size="${Math.max(10, Math.round(r3 * 0.68))}">${NUM.format(total)}</text></svg>`;
     return el;
   }

@@ -21,6 +21,8 @@ window.UI = (function () {
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
     sites: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
   };
+  const MOON = '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>';
+  const SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.700 5.300l-1.400 1.400M6.700 17.300l-1.400 1.400"/>';
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const MOBILE = window.matchMedia("(max-width: 720px)");
   const HOVER = window.matchMedia("(hover: hover)");
@@ -185,11 +187,60 @@ window.UI = (function () {
   });
   input.addEventListener("input", () => { if (!input.value) results.hidden = true; });
 
+  // ---------------------------------------------------------------- tema chiaro o scuro
+  // Segue il sistema, salvo una scelta salvata nel cookie giope_theme, comune a tutti i
+  // siti di giope.re. Lo script nell'intestazione della pagina imposta data-theme prima
+  // del disegno; i siti che non lo hanno (lampioni) hanno un tema solo.
+  const root = document.documentElement, SYSTEM_DARK = window.matchMedia("(prefers-color-scheme: dark)");
+  const themed = !!root.dataset.theme;
+  const themeButton = html('<button type="button" class="theme-toggle"></button>');
+  const isDark = () => root.dataset.theme === "dark";
+  const systemTheme = () => (SYSTEM_DARK.matches ? "dark" : "light");
+  let restyle = null; // cambia la mappa di base, quando la mappa esiste
+  function showTheme(theme) {
+    root.dataset.theme = theme;
+    const label = isDark() ? "Passa al tema chiaro" : "Passa al tema scuro";
+    themeButton.innerHTML = icon(isDark() ? SUN : MOON);
+    themeButton.title = label;
+    themeButton.setAttribute("aria-label", label);
+    restyle?.();
+  }
+  function syncTheme() {
+    const theme = document.cookie.match(/(?:^|; )giope_theme=(light|dark)/)?.[1] || systemTheme();
+    if (theme !== root.dataset.theme) showTheme(theme);
+  }
+  if (themed) {
+    showTheme(root.dataset.theme);
+    themeButton.addEventListener("click", () => {
+      const theme = isDark() ? "light" : "dark";
+      // Una scelta uguale al sistema si cancella: il sito torna a seguirlo.
+      document.cookie = `giope_theme=${theme}; Domain=giope.re; Path=/; Max-Age=${theme === systemTheme() ? 0 : 31536000}; SameSite=Lax; Secure`;
+      showTheme(theme);
+    });
+    SYSTEM_DARK.addEventListener("change", syncTheme);
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) syncTheme(); }); // scelta fatta su un altro sito
+  }
+
   // ---------------------------------------------------------------- mappa
   // MapTiler con la chiave del sito; se rifiuta la richiesta (chiave limitata ad altri
   // domini, quota esaurita) si torna ai tile vettoriali ufficiali di OpenStreetMap.
+  // Versione scura della mappa di riserva: stessi colori con la luminosità invertita.
+  function darken(style) {
+    const invert = (v) => (Array.isArray(v) ? v.map(invert)
+      : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, invert(x)]))
+      : typeof v === "string" ? v.replace(/^rgb(a?)\(([\d.]+),\s*([\d.]+),\s*([\d.]+)/, (_, a, r, g, b) => {
+        const c = [r, g, b].map(Number), shift = 255 - Math.max(...c) - Math.min(...c);
+        return `rgb${a}(${c.map((x) => Math.round(x + shift))}`;
+      }) : v);
+    return { ...style, layers: style.layers.map((l) => (l.paint ? { ...l, paint: invert(l.paint) } : l)) };
+  }
+
   function createMap(cfg, options) {
-    const maptiler = !!cfg.maptilerKey;
+    let maptiler = !!cfg.maptilerKey;
+    const maptilerUrl = () => {
+      const name = cfg.maptilerMap || "openstreetmap";
+      return `https://api.maptiler.com/maps/${encodeURIComponent(themed && isDark() ? cfg.maptilerMapDark || `${name}-dark` : name)}/style.json?key=${encodeURIComponent(cfg.maptilerKey)}`;
+    };
     let logo = null;
     if (maptiler) { // logo obbligatorio nel piano gratuito
       logo = html('<a class="maptiler-logo" href="https://www.maptiler.com" target="_blank" rel="noopener"><img src="https://api.maptiler.com/resources/logo.svg" alt="MapTiler logo"></a>');
@@ -197,9 +248,7 @@ window.UI = (function () {
     }
     map = new maplibregl.Map({
       container: "map",
-      style: maptiler
-        ? `https://api.maptiler.com/maps/${encodeURIComponent(cfg.maptilerMap || "openstreetmap")}/style.json?key=${encodeURIComponent(cfg.maptilerKey)}`
-        : cfg.fallbackStyleUrl,
+      style: maptiler ? maptilerUrl() : cfg.fallbackStyleUrl,
       center: cfg.center,
       zoom: cfg.zoom,
       hash: true,
@@ -210,19 +259,47 @@ window.UI = (function () {
         ? { url: new URL("basemap/" + url.slice(24), location.href).href } : undefined),
       ...options,
     });
-    if (maptiler && cfg.fallbackStyleUrl) {
-      let fellBack = false;
-      map.on("error", (e) => {
-        const status = e.error?.status;
-        if (fellBack || map.isStyleLoaded() || !(status >= 400) || !/api\.maptiler\.com/.test(e.error?.url || "")) return;
-        fellBack = true;
-        console.warn("MapTiler non disponibile, uso la mappa di base di OpenStreetMap", status);
-        logo.remove();
-        map.setStyle(cfg.fallbackStyleUrl);
-      });
+    // Cambio della mappa di base: tema, o riserva se MapTiler rifiuta. I livelli e i dati
+    // del sito (sorgenti geojson) passano da uno stile all'altro.
+    let loaded = false, shownDark = maptiler && themed && isDark();
+    const styles = {};
+    const loadStyle = (url) => (styles[url] ??= getJSON(url).catch((err) => { delete styles[url]; throw err; }));
+    function keepOwn(prev, next) {
+      const own = Object.fromEntries(Object.entries(prev.sources).filter(([, s]) => s.type === "geojson"));
+      return { ...next, sources: { ...next.sources, ...own }, layers: [...next.layers, ...prev.layers.filter((l) => own[l.source])] };
     }
+    async function setBasemap() {
+      const dark = themed && isDark(), url = maptiler ? maptilerUrl() : cfg.fallbackStyleUrl;
+      try {
+        const style = await loadStyle(url);
+        if (dark !== (themed && isDark())) return; // tema cambiato di nuovo nel frattempo
+        shownDark = dark;
+        map.setStyle(dark && !maptiler ? darken(style) : style, loaded ? { transformStyle: keepOwn } : {});
+      } catch (err) {
+        if (maptiler) fallBack(err); else console.error(err);
+      }
+    }
+    function fallBack(err) {
+      if (!maptiler || !cfg.fallbackStyleUrl) return;
+      maptiler = false;
+      console.warn("MapTiler non disponibile, uso la mappa di base di OpenStreetMap", err);
+      logo.remove();
+      setBasemap();
+    }
+    map.on("error", (e) => {
+      if (!loaded && e.error?.status >= 400 && /api\.maptiler\.com/.test(e.error.url || "")) fallBack(e.error);
+    });
+    map.once("style.load", () => {
+      loaded = true;
+      restyle = () => { if (shownDark !== isDark()) setBasemap(); };
+      if (themed) restyle();
+    });
     map.addControl(new maplibregl.NavigationControl(), "top-right");
     map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: false }), "top-right");
+    if (themed) map.addControl({
+      onAdd() { const el = html('<div class="maplibregl-ctrl maplibregl-ctrl-group"></div>'); el.append(themeButton); return el; },
+      onRemove() { themeButton.parentElement.remove(); },
+    }, "top-right");
     map.addControl(new maplibregl.ScaleControl(), "bottom-right");
     const pad = () => map.setPadding({ left: MOBILE.matches ? 0 : panel.offsetWidth + 12 }); // il centro è nella parte libera
     pad();
