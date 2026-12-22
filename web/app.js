@@ -183,7 +183,7 @@
     // Il nodo OSM apre lo stesso popup della stazione PUN collegata.
     map.on("click", (e) => {
       const f = map.queryRenderedFeatures(e.point, { layers: ["stations", "osmpos"] })[0];
-      if (f) openPopup(f.properties.id, e.lngLat);
+      if (f) openPopup(f.properties.id, UI.pointOf(f));
     });
     map.on("moveend", update);
     update();
@@ -293,7 +293,7 @@
   function addLink(out, id, mtype, from, to, alt) {
     const props = { id, match_type: mtype, alt };
     out.links.push({ type: "Feature", properties: props, geometry: { type: "LineString", coordinates: [from, to] } });
-    out.osmpos.push({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: to } });
+    out.osmpos.push(UI.withPoint({ type: "Feature", properties: props, geometry: { type: "Point", coordinates: to } }));
     // l0: lunghezza della linea in pixel a zoom 0 (mondo di 512 px), per nascondere la punta se non ci sta.
     const pa = maplibregl.MercatorCoordinate.fromLngLat(from), pb = maplibregl.MercatorCoordinate.fromLngLat(to);
     const l0 = Math.hypot(pb.x - pa.x, pb.y - pa.y) * 512;
@@ -319,7 +319,7 @@
         const p = f.properties;
         if (seen.has(p.id) || !passes(p.match_type, p.tag_status, p.ambiguous)) continue;
         seen.add(p.id);
-        points.push(f);
+        points.push(UI.withPoint(f));
         if (!p.pun) continue;
         const from = [p.pun.lon, p.pun.lat];
         if (p.osm) addLink(out, p.id, p.match_type, from, [p.osm.lon, p.osm.lat], false);
