@@ -28,7 +28,8 @@ jobs:
         run: |
           v="${GITHUB_SHA::8}"
           sed -i -e "s#\"app.js\"#\"app.js?v=$v\"#" -e "s#\"config.js\"#\"config.js?v=$v\"#" \
-                 -e "s#\"style.css\"#\"style.css?v=$v\"#" web/index.html
+                 -e "s#\"style.css\"#\"style.css?v=$v\"#" -e "s#\"ui.css\"#\"ui.css?v=$v\"#" \
+                 -e "s#\"ui.js\"#\"ui.js?v=$v\"#" web/index.html
           grep -n "?v=" web/index.html
       - uses: actions/upload-pages-artifact@v3
         with:

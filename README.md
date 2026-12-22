@@ -257,6 +257,11 @@ pre-filled tags for stations missing from OSM).
 Test it locally against a local API with
 `python -m http.server -d web 5173` and then open `http://localhost:5173/?api=http://localhost:8080`.
 
+`web/ui.css` and `web/ui.js` (header, site menu, place search, status, details panel, tag tables, editor
+links) are the same files in all five map sites: charging, fuel, parking, signs and lights. The
+`data-site` attribute of `<body>` selects the site. After a change, copy both files to the other
+repositories.
+
 ## Development
 
 The backend (`backend/`) is written in Go: one binary, `cscs`, runs the API
