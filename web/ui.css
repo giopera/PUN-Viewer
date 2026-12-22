@@ -125,6 +125,8 @@ a { color: var(--link); }
 .sheet-close:hover { background: var(--line); }
 .sheet-body { overflow: auto; overscroll-behavior: contain; padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); }
 .selected-ring { width: 40px; height: 40px; border: 3px solid var(--ring, #2563eb); border-radius: 50%; box-shadow: 0 0 0 2px #fff, inset 0 0 0 1px #fff; pointer-events: none; }
+/* Segnali e parcheggi non sono cerchi: nessun anello (i parcheggi evidenziano la loro area). */
+:is([data-site="signs"], [data-site="parking"]) .selected-ring { display: none; }
 .maplibregl-ctrl-top-right { transition: right .15s; }
 .has-details .maplibregl-ctrl-top-right { right: calc(var(--details) + var(--gap)); }
 
