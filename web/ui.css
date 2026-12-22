@@ -33,10 +33,11 @@ a { color: var(--link); }
 /* ---------- pannello: testata sempre visibile, contenuto richiudibile */
 .panel { position: absolute; top: var(--gap); left: var(--gap); z-index: 4; width: var(--panel); max-height: calc(100% - 64px);
   display: flex; flex-direction: column; background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); }
-.panel-head { display: flex; align-items: center; gap: 4px; padding: 8px; flex: none; }
+.panel-head { display: flex; padding: 8px; flex: none; }
+.panel-menu { display: flex; flex-direction: column; min-height: 0; }
 .site { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; padding: 4px 8px 4px 4px; border: 0; border-radius: 10px;
   background: none; text-align: left; }
-.site:hover, .icon-btn:hover { background: var(--hover); }
+.site:hover { background: var(--hover); }
 .site-icon { position: relative; display: grid; place-items: center; width: 36px; height: 36px; flex: none; border-radius: 10px;
   background: var(--c, var(--accent)); color: var(--on, var(--on-accent)); }
 .site-text { min-width: 0; flex: 1; }
@@ -49,22 +50,25 @@ a { color: var(--link); }
 .site-icon > .dot { position: absolute; right: -3px; bottom: -3px; width: 12px; height: 12px; border: 2px solid var(--surface); }
 .chev { width: 8px; height: 8px; flex: none; margin-top: -4px; border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .15s; }
 [aria-expanded="true"] > .chev { transform: rotate(225deg); margin-top: 4px; }
-.icon-btn { position: relative; display: grid; place-items: center; width: 40px; height: 40px; flex: none; border: 0; border-radius: 10px; background: none; color: var(--muted); }
-.icon-btn[aria-expanded="true"] { color: var(--fg); }
-.icon-btn .flag { position: absolute; top: 7px; right: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); border: 2px solid var(--surface); box-sizing: content-box; }
-.panel-body { overflow: auto; overscroll-behavior: contain; padding: 4px 8px 8px; border-top: 1px solid var(--line); }
+.flag { width: 9px; height: 9px; flex: none; border-radius: 50%; background: var(--accent); }
+.site[aria-expanded="true"] > .flag { display: none; } /* a menu aperto lo mostra la scheda */
+/* Legenda o elenco dei siti */
+.views { display: flex; flex: none; padding: 0 8px; border-bottom: 1px solid var(--line); }
+.views button { display: flex; align-items: center; justify-content: center; gap: 7px; flex: 1; min-height: 38px; margin-bottom: -1px; border: 0; border-bottom: 2px solid transparent;
+  background: none; color: var(--muted); font-size: 13.5px; }
+.views button:hover { color: var(--fg); }
+.views button[aria-pressed="true"] { border-color: var(--accent); color: var(--fg); font-weight: 600; }
+.views .icon { width: 16px; height: 16px; }
+.panel-body, .site-menu { overflow: auto; overscroll-behavior: contain; padding: 6px 8px 8px; }
 .panel-body > section + section { margin-top: 6px; border-top: 1px solid var(--line); padding-top: 6px; }
 
 /* ---------- elenco dei siti */
-.site-menu { flex: none; padding: 4px 8px 8px; border-top: 1px solid var(--line); }
 .site-menu a { display: flex; align-items: center; gap: 10px; padding: 5px; border-radius: 10px; color: var(--fg); text-decoration: none; }
 .site-menu a:hover, .site-menu a[aria-current] { background: var(--hover); }
 .site-menu .site-icon { width: 30px; height: 30px; border-radius: 8px; }
 .site-menu .icon { width: 17px; height: 17px; }
 .site-menu .site-text b { font-size: 14px; }
 .site-menu a.all { padding: 8px; color: var(--link); font-size: 13px; }
-
-.panel.choosing :is(.search, .panel-body) { display: none; }
 
 /* ---------- ricerca di un luogo */
 .search { position: relative; flex: none; padding: 0 8px 8px; }
@@ -191,9 +195,9 @@ a { color: var(--link); }
 @media (max-width: 720px) {
   :root { --gap: 8px; }
   .panel { right: var(--gap); width: auto; max-height: calc(100% - 48px); }
-  .panel:not(.open) .search { display: none; }
   .lg-item { min-height: 38px; }
   .seg button { min-height: 36px; }
+  .views button { min-height: 44px; }
   .search input, .select { font-size: 16px; } /* sotto i 16px iOS ingrandisce la pagina */
   .toasts { top: 76px; width: max-content; max-width: calc(100% - 100px); }
   .maplibregl-ctrl-top-right { top: 60px; right: -2px; }

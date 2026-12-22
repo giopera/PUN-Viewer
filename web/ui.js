@@ -19,6 +19,7 @@ window.UI = (function () {
     filters: '<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h9M17 18h3"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="18" r="2"/>',
     search: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>',
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    sites: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
   };
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const MOBILE = window.matchMedia("(max-width: 720px)");
@@ -33,20 +34,26 @@ window.UI = (function () {
   const panel = $("panel"), body = $("panel-body");
   panel.prepend(
     html(`<header class="panel-head">
-      <button type="button" class="site" id="site-toggle" aria-expanded="false" aria-controls="site-menu" title="Cambia mappa">
+      <button type="button" class="site" id="panel-toggle" aria-controls="panel-menu">
         <span class="site-icon" data-state="loading">${icon(siteIcon)}<span class="dot"></span></span>
-        <span class="site-text"><b>${siteName}</b><small>${siteDesc}</small></span><span class="chev"></span></button>
-      <button type="button" class="icon-btn" id="panel-toggle" aria-controls="panel-body" aria-label="Legenda e filtri" title="Legenda e filtri">
-        ${icon(ICON.filters)}<span class="flag" hidden></span></button>
+        <span class="site-text"><b>${siteName}</b><small>${siteDesc}</small></span><span class="flag" title="Alcune categorie sono nascoste" hidden></span><span class="chev"></span></button>
     </header>`),
+    html('<div class="panel-menu" id="panel-menu"></div>'));
+  // Sotto la testata: ricerca, scelta tra legenda ed elenco dei siti, contenuto scelto.
+  const menu = $("panel-menu");
+  menu.append(
+    html(`<form class="search" id="search" role="search">${icon(ICON.search)}
+      <input type="search" name="q" placeholder="Cerca un luogo" aria-label="Cerca un luogo" autocomplete="off" enterkeyhint="search">
+      <div class="search-results" hidden></div></form>`),
+    html(`<div class="views" role="group" aria-label="Contenuto del menu">
+      <button type="button" data-view="legend" aria-controls="panel-body">${icon(ICON.filters)}Legenda<span class="flag" hidden></span></button>
+      <button type="button" data-view="sites" aria-controls="site-menu">${icon(ICON.sites)}Tutti i siti</button></div>`),
+    body,
     html(`<nav class="site-menu" id="site-menu" aria-label="Le altre mappe" hidden>${SITES.map(([k, name, desc, color, on, paths]) =>
       `<a href="https://${k}.giope.re/" data-key="${k}"${k === siteKey ? ' aria-current="page"' : ""}>
         <span class="site-icon" style="--c:${color};--on:${on}">${icon(paths)}</span>
         <span class="site-text"><b>${name}</b><small>${desc}</small></span></a>`).join("")}
-      <a class="all" href="https://giope.re/">Tutti i siti su giope.re</a></nav>`),
-    html(`<form class="search" id="search" role="search">${icon(ICON.search)}
-      <input type="search" name="q" placeholder="Cerca un luogo" aria-label="Cerca un luogo" autocomplete="off" enterkeyhint="search">
-      <div class="search-results" hidden></div></form>`));
+      <a class="all" href="https://giope.re/">Tutti i siti su giope.re</a></nav>`));
   const about = $("about");
   about.classList.add("about-body");
   const aboutSection = html(`<section><button type="button" class="about-toggle" aria-expanded="false" aria-controls="about" data-state="loading">
@@ -65,32 +72,33 @@ window.UI = (function () {
     `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-5 -5 34 34"><rect x="-5" y="-5" width="34" height="34" rx="9" fill="${siteColor}"/><g fill="none" stroke="${siteOn}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${siteIcon}</g></svg>`)}">`));
 
   // ---------------------------------------------------------------- pannello
-  const siteToggle = $("site-toggle"), siteMenu = $("site-menu"), panelToggle = $("panel-toggle");
+  const siteMenu = $("site-menu"), panelToggle = $("panel-toggle");
   const aboutToggle = aboutSection.firstElementChild;
   const show = (button, el, open) => { el.hidden = !open; button.setAttribute("aria-expanded", String(open)); };
   function setPanel(open) {
-    show(panelToggle, body, open);
-    panel.classList.toggle("open", open);
-    if (open) setSites(false);
+    show(panelToggle, menu, open);
+    panelToggle.title = open ? "Chiudi il menu" : "Apri il menu";
   }
-  function setSites(open) {
-    if (open) {
-      if (MOBILE.matches) setPanel(false);
-      // Le altre mappe si aprono sulla stessa zona.
-      const c = map?.getCenter();
-      if (c) siteMenu.querySelectorAll("[data-key]").forEach((a) =>
-        (a.href = `https://${a.dataset.key}.giope.re/#${map.getZoom().toFixed(2)}/${c.lat.toFixed(5)}/${c.lng.toFixed(5)}`));
-    }
-    show(siteToggle, siteMenu, open);
-    panel.classList.toggle("choosing", open);
+  function setView(view) { // "legend" o "sites"
+    body.hidden = view !== "legend";
+    siteMenu.hidden = view !== "sites";
+    views.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
   }
-  siteToggle.addEventListener("click", () => setSites(siteMenu.hidden));
-  panelToggle.addEventListener("click", () => setPanel(body.hidden));
+  // Le altre mappe si aprono sulla stessa zona.
+  function linkSites() {
+    const c = map.getCenter();
+    siteMenu.querySelectorAll("[data-key]").forEach((a) =>
+      (a.href = `https://${a.dataset.key}.giope.re/#${map.getZoom().toFixed(2)}/${c.lat.toFixed(5)}/${c.lng.toFixed(5)}`));
+  }
+  const views = menu.querySelectorAll("[data-view]");
+  views.forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
+  setView("legend");
+  panelToggle.addEventListener("click", () => setPanel(menu.hidden));
   aboutToggle.addEventListener("click", () => {
     show(aboutToggle, about, about.hidden);
     if (!about.hidden) aboutToggle.scrollIntoView({ block: "start", behavior: "smooth" });
   });
-  $("map").addEventListener("pointerdown", () => { setSites(false); if (MOBILE.matches) setPanel(false); });
+  $("map").addEventListener("pointerdown", () => { if (MOBILE.matches) setPanel(false); });
   MOBILE.addEventListener("change", () => setPanel(!MOBILE.matches));
   setPanel(!MOBILE.matches);
 
@@ -99,7 +107,7 @@ window.UI = (function () {
   filtered.lastElementChild.addEventListener("click", () => resetFilters?.());
   function setFiltered(on, reset) {
     filtered.hidden = !on;
-    panelToggle.querySelector(".flag").hidden = !on;
+    panel.querySelectorAll(".flag").forEach((f) => (f.hidden = !on));
     resetFilters = reset;
   }
 
@@ -107,7 +115,7 @@ window.UI = (function () {
   function setStatus(state, text, details) {
     aboutToggle.dataset.state = state;
     aboutToggle.querySelector(".state-text").textContent = text;
-    const mark = siteToggle.querySelector(".site-icon");
+    const mark = panelToggle.querySelector(".site-icon");
     mark.dataset.state = state;
     mark.title = text;
     $("status-details").innerHTML = details || "";
@@ -219,6 +227,8 @@ window.UI = (function () {
     const pad = () => map.setPadding({ left: MOBILE.matches ? 0 : panel.offsetWidth + 12 }); // il centro è nella parte libera
     pad();
     MOBILE.addEventListener("change", pad);
+    linkSites();
+    map.on("moveend", linkSites);
     map.on("click", closeDetails); // prima dei clic dei siti, che possono riaprirlo
     return map;
   }
@@ -324,7 +334,7 @@ window.UI = (function () {
     };
   }
   $("sheet-close").addEventListener("click", closeDetails);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { closeDetails(); setSites(false); } });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDetails(); });
 
   // ---------------------------------------------------------------- pulsanti
   // Messaggio temporaneo al posto del testo di un pulsante.
