@@ -300,11 +300,15 @@ window.UI = (function () {
     document.body.classList.remove("has-details");
     onClose?.();
   }
+  // Centro esatto di un punto cliccato: la geometria di queryRenderedFeatures è arrotondata
+  // alla tile (si sposta ingrandendo), quindi i punti portano lon e lat tra le proprietà.
+  const withPoint = (f, [lon, lat] = f.geometry.coordinates) => ({ ...f, properties: { ...f.properties, lon, lat } });
+  const pointOf = (f) => [f.properties.lon, f.properties.lat];
   function openDetails(lngLat, onClose) {
     closeDetails();
     const ring = document.createElement("div");
     ring.className = "selected-ring";
-    const me = { onClose, marker: new maplibregl.Marker({ element: ring }).setLngLat(lngLat).addTo(map) };
+    const me = { onClose, marker: new maplibregl.Marker({ element: ring, subpixelPositioning: true }).setLngLat(lngLat).addTo(map) };
     current = me;
     sheet.hidden = false;
     document.body.classList.add("has-details");
@@ -486,5 +490,5 @@ window.UI = (function () {
       <table>${keys.map((k) => `<tr><th>${wikiKey(k, tags[k])}</th><td>${esc(tags[k])}</td></tr>`).join("")}</table></details>`;
   }
 
-  return { esc, MOBILE, HOVER, createMap, tileLoader, getJSON, errorText, openDetails, closeDetails, setStatus, setFiltered, setPanel, notice, flash, wikiKey, tagsTable, editButtons };
+  return { esc, MOBILE, HOVER, createMap, tileLoader, getJSON, errorText, withPoint, pointOf, openDetails, closeDetails, setStatus, setFiltered, setPanel, notice, flash, wikiKey, tagsTable, editButtons };
 })();
