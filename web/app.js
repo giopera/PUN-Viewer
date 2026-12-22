@@ -2,6 +2,8 @@
 (function () {
   "use strict";
 
+  const { esc, HOVER, wikiKey, flash } = UI; // interfaccia comune (ui.js)
+
   const cfg = window.PUN_VIEWER_CONFIG;
   const params = new URLSearchParams(location.search);
   const API = (params.get("api") || cfg.apiUrl).replace(/\/$/, "");
@@ -62,8 +64,6 @@
     return [m, t || null, a === "1"];
   }
 
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
   // ---------------------------------------------------------------- legenda
   // Clic sul nome: mostra/nasconde la categoria (simbolo sbiadito se nascosta).
   // Al passaggio del mouse: descrizione e totale in Italia.
@@ -80,8 +80,7 @@
       btn.className = "lg-item";
       btn.type = "button";
       btn.setAttribute("aria-pressed", String(enabled.has(key)));
-      btn.title = desc;
-      btn.innerHTML = `${swatch(t, color)}<span class="name">${name}</span><span class="tip">${desc}<span class="count"></span></span>`;
+      btn.innerHTML = `${swatch(t, color)}<span class="name">${name}</span><span class="lg-n"></span><span class="tip">${desc}</span>`;
       btn.addEventListener("click", () => {
         enabled.has(key) ? enabled.delete(key) : enabled.add(key);
         btn.setAttribute("aria-pressed", String(enabled.has(key)));
@@ -92,18 +91,16 @@
       legendEl.appendChild(btn);
     }
   }
-  // Legenda richiudibile: chiusa di default sugli schermi piccoli.
-  const MOBILE = window.matchMedia("(max-width: 640px)");
-  const HOVER = window.matchMedia("(hover: hover)");
-  const legendToggle = document.getElementById("legend-toggle");
-  function setLegendOpen(open) {
-    legendEl.hidden = !open;
-    legendToggle.setAttribute("aria-expanded", String(open));
+  // I totali in Italia sono accanto a ogni voce.
+  const filtersActive = () => !ALL_KEYS.every((k) => enabled.has(k));
+  function showAll() {
+    ALL_KEYS.forEach((k) => enabled.add(k));
+    Object.values(legendItems).forEach((b) => b.setAttribute("aria-pressed", "true"));
+    localStorage.removeItem("pv-filters");
+    updateFilteredBadge();
+    render();
   }
-  legendToggle.addEventListener("click", () => setLegendOpen(legendEl.hidden));
-  setLegendOpen(!MOBILE.matches);
-  const updateFilteredBadge = () =>
-    (legendToggle.querySelector(".lg-filtered").hidden = ALL_KEYS.every((k) => enabled.has(k)));
+  const updateFilteredBadge = () => UI.setFiltered(filtersActive(), showAll);
   legendEl.addEventListener("click", () => setTimeout(updateFilteredBadge));
   updateFilteredBadge();
 
@@ -112,66 +109,10 @@
     `<span class="swatch ring${t === "none" ? " none" : ""}" style="border-color:${t === "ok" ? "#4ade80" : c}"></span>`);
   legendGroup("Candidati", "a:", AMB, (t, c) => `<span class="swatch ${t === "1" ? "halo" : "plain"}"></span>`);
 
-  // ---------------------------------------------------------------- stato
-  const statusEl = document.getElementById("status");
-  const statusBtn = document.getElementById("status-toggle");
-  const statusBody = document.getElementById("status-body");
-  function setOpen(open) {
-    statusBody.hidden = !open;
-    statusBtn.setAttribute("aria-expanded", String(open));
-  }
-  statusBtn.addEventListener("click", () => setOpen(statusBody.hidden));
-  document.addEventListener("keydown", (e) => e.key === "Escape" && setOpen(false));
-  document.getElementById("map").addEventListener("pointerdown", () => {
-    setOpen(false);
-    if (MOBILE.matches) setLegendOpen(false);
-  });
   document.getElementById("dump").href = `${API}/v1/dumps/latest.osm.pbf`;
 
   // ---------------------------------------------------------------- mappa
-  const MAPTILER = !!cfg.maptilerKey;
-  if (MAPTILER) {
-    // Logo MapTiler con link, obbligatorio nel piano gratuito.
-    const logo = document.createElement("a");
-    logo.className = "maptiler-logo";
-    logo.href = "https://www.maptiler.com";
-    logo.target = "_blank";
-    logo.rel = "noopener";
-    logo.innerHTML = '<img src="https://api.maptiler.com/resources/logo.svg" alt="MapTiler logo">';
-    document.body.appendChild(logo);
-    document.body.classList.add("has-maptiler");
-  }
-  const map = new maplibregl.Map({
-    container: "map",
-    style: MAPTILER
-      ? `https://api.maptiler.com/maps/${encodeURIComponent(cfg.maptilerMap || "openstreetmap")}/style.json?key=${encodeURIComponent(cfg.maptilerKey)}`
-      : cfg.fallbackStyleUrl || cfg.styleUrl,
-    center: cfg.center,
-    zoom: cfg.zoom,
-    hash: true,
-    // Il piano gratuito MapTiler richiede l'attribuzione sempre visibile.
-    attributionControl: { compact: !MAPTILER },
-    // Lo stile locale usa https://basemap.invalid/ per i propri sprite e font.
-    transformRequest: (url) => (url.startsWith("https://basemap.invalid/")
-      ? { url: new URL("basemap/" + url.slice(24), location.href).href } : undefined),
-  });
-  // Se MapTiler rifiuta la richiesta (chiave limitata ad altri domini, quota esaurita),
-  // si torna ai tile vettoriali ufficiali di OpenStreetMap.
-  if (MAPTILER && cfg.fallbackStyleUrl) {
-    let fellBack = false;
-    map.on("error", (e) => {
-      const status = e.error?.status;
-      if (fellBack || map.isStyleLoaded() || !(status >= 400) || !/api\.maptiler\.com/.test(e.error?.url || "")) return;
-      fellBack = true;
-      console.warn("MapTiler non disponibile, uso la mappa di base di OpenStreetMap", status);
-      document.querySelector(".maptiler-logo")?.remove();
-      document.body.classList.remove("has-maptiler");
-      map.setStyle(cfg.fallbackStyleUrl);
-    });
-  }
-  map.addControl(new maplibregl.NavigationControl(), "top-right");
-  map.addControl(new maplibregl.GeolocateControl({ trackUserLocation: false }), "top-right");
-  map.addControl(new maplibregl.ScaleControl(), "bottom-right");
+  const map = UI.createMap(cfg);
 
   const empty = { type: "FeatureCollection", features: [] };
   const colorExpr = ["match", ["get", "match_type"], ...MATCH.flatMap(([t, c]) => [t, c]), "#000"];
@@ -575,12 +516,6 @@
     const o = JSON.parse(b.dataset.josm);
     flash(b, (await josm(o.lat, o.lon, o)) ? "Inviato a JOSM ✓" : "JOSM non risponde (controllo remoto attivo?)");
   });
-  function flash(el, text) {
-    const old = el.dataset.label || (el.dataset.label = el.textContent);
-    el.textContent = text;
-    setTimeout(() => (el.textContent = old), 2500);
-  }
-
 
   // ---------------------------------------------------------------- confronto tag
   // Lo stato di ogni tag arriva dal server (stesse regole usate per le categorie):
@@ -618,139 +553,10 @@
     const none = '<span class="none">—</span>';
     const body = rows.map((r) => `<tr class="${r.st}" title="${STATES[r.st].label}">
         <td class="st">${STATES[r.st].icon}</td><th>${wikiKey(r.k, r.ov ?? r.pv)}</th>
-        <td>${r.pv == null ? none : esc(r.pv)}${r.site != null ? ` <span class="site" title="Somma delle voci PUN dello stesso sito">(sito: ${esc(r.site)})</span>` : ""}</td>
+        <td>${r.pv == null ? none : esc(r.pv)}${r.site != null ? ` <span class="site-sum" title="Somma delle voci PUN dello stesso sito">(sito: ${esc(r.site)})</span>` : ""}</td>
         ${hasOsm ? `<td>${r.ov == null ? none : esc(r.ov)}</td>` : ""}</tr>`).join("");
     return `${summary ? `<div class="chips">${summary}</div>` : ""}
       <table class="diff-table"><tr><th></th><th>Tag</th><th>PUN</th>${hasOsm ? "<th>OSM</th>" : ""}</tr>${body}</table>`;
-  }
-
-  // ---------------------------------------------------------------- wiki OSM
-  // Ogni chiave della tabella rimanda alla sua pagina nella wiki di OSM; come in iD
-  // l'anteprima (descrizione, immagine, stato) viene dagli elementi Wikibase della
-  // wiki: al passaggio del mouse sui computer, con il pulsante ⓘ sui touch screen.
-  const WIKI = "https://wiki.openstreetmap.org";
-  const WIKI_STATUS = { Q13: "de facto", Q14: "in uso", Q15: "approvato", Q16: "rifiutato", Q17: "in votazione",
-    Q18: "bozza", Q19: "abbandonato", Q20: "proposto", Q5061: "deprecato" };
-  const wikiUrl = (title) => `${WIKI}/wiki/${encodeURIComponent(title.replace(/ /g, "_")).replace(/%3A/g, ":").replace(/%3D/g, "=")}`;
-  const wikiNorm = (t) => t.replace(/_/g, " ").replace(/^(\w)/, (c) => c.toUpperCase());
-
-  function wikiKey(k, v) {
-    const a = { k, v: v == null ? "" : String(v) };
-    return `<a class="wiki-k" href="${esc(wikiUrl(`Key:${k}`))}" target="_blank" rel="noopener" data-wiki="${esc(JSON.stringify(a))}">${esc(k)}</a>`
-      + `<button type="button" class="wiki-i" aria-label="Informazioni sul tag ${esc(k)}" title="Informazioni sul tag">ⓘ</button>`;
-  }
-
-  // Pagine candidate, dalla più specifica: Tag:k=v, Key:k e poi le chiavi "madri"
-  // (socket:type2:output → socket:type2 → socket) per le sottochiavi senza pagina.
-  function wikiTitles(k, v) {
-    const t = [];
-    if (v && !v.includes(";") && v.length <= 100) t.push(`Tag:${k}=${v}`);
-    const parts = k.split(":");
-    for (let i = parts.length; i > 0 && t.length < 5; i--) t.push(`Key:${parts.slice(0, i).join(":")}`);
-    return t;
-  }
-
-  const wikiCache = new Map();
-  function wikiInfo(k, v) {
-    const key = `${k}\u0000${v}`;
-    if (!wikiCache.has(key)) wikiCache.set(key, wikiFetch(k, v).catch((err) => { wikiCache.delete(key); throw err; }));
-    return wikiCache.get(key);
-  }
-  async function wikiFetch(k, v) {
-    const titles = wikiTitles(k, v);
-    const q = new URLSearchParams({ action: "wbgetentities", sites: "wiki", titles: titles.join("|"),
-      props: "descriptions|claims|sitelinks", languages: "it|en", languagefallback: "1",
-      origin: "*", format: "json", formatversion: "2" });
-    const res = await fetch(`${WIKI}/w/api.php?${q}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const byTitle = {};
-    for (const e of Object.values((await res.json()).entities || {}))
-      if (!e.missing && e.sitelinks?.wiki) byTitle[wikiNorm(e.sitelinks.wiki.title)] = e;
-    const i = titles.findIndex((t) => byTitle[wikiNorm(t)]);
-    if (i < 0) return null;
-    const e = byTitle[wikiNorm(titles[i])], claims = e.claims || {};
-    const val = (p) => claims[p]?.[0]?.mainsnak?.datavalue?.value;
-    // P31: pagina della documentazione per lingua (italiana se c'è); P4/P28: immagine; P6: stato.
-    const docs = (claims.P31 || []).map((c) => c.mainsnak?.datavalue?.value).filter(Boolean);
-    const doc = docs.find((d) => d.language === "it") || docs.find((d) => d.language === "en");
-    let image = null;
-    if (val("P4")) image = `https://commons.wikimedia.org/w/index.php?title=Special:Redirect/file/${encodeURIComponent(val("P4"))}&width=240`;
-    else if (val("P28")) image = `${WIKI}/w/index.php?title=Special:Redirect/file/${encodeURIComponent(val("P28"))}&width=240`;
-    const title = e.sitelinks.wiki.title;
-    return { title, exact: i === 0 || (i === 1 && titles[0].startsWith("Tag:")),
-      url: wikiUrl(doc ? doc.text : title), description: e.descriptions?.it?.value || e.descriptions?.en?.value || "",
-      image, status: WIKI_STATUS[val("P6")?.id] || null };
-  }
-
-  function wikiCardHTML(info, k) {
-    if (!info) return `<div class="wiki-card"><div class="wiki-desc">Nessuna documentazione per <b>${esc(k)}</b> nella wiki di OSM.</div>
-      <a href="${esc(wikiUrl(`Key:${k}`))}" target="_blank" rel="noopener">Cerca nella wiki →</a></div>`;
-    return `<div class="wiki-card">
-      ${info.image ? `<img src="${esc(info.image)}" alt="" loading="lazy" onerror="this.remove()">` : ""}
-      <div class="wiki-title">${esc(info.title)}${info.status ? ` <span class="wiki-status">${esc(info.status)}</span>` : ""}</div>
-      ${info.exact ? "" : `<div class="wiki-note">Nessuna pagina per ${esc(k)}: documentazione della chiave più generica.</div>`}
-      ${info.description ? `<div class="wiki-desc">${esc(info.description)}</div>` : ""}
-      <a href="${esc(info.url)}" target="_blank" rel="noopener">Apri nella wiki di OSM →</a></div>`;
-  }
-
-  async function wikiFill(link, target) {
-    const { k, v } = JSON.parse(link.dataset.wiki);
-    target.innerHTML = '<div class="wiki-card"><div class="wiki-desc">Caricamento…</div></div>';
-    let info;
-    try { info = await wikiInfo(k, v); } catch (err) {
-      target.innerHTML = `<div class="wiki-card"><div class="wiki-desc">Wiki di OSM non raggiungibile (${esc(err.message)}).</div></div>`;
-      return;
-    }
-    if (info) link.href = info.url;
-    target.innerHTML = wikiCardHTML(info, k);
-  }
-
-  // Touch: ⓘ apre/chiude l'anteprima in una riga sotto il tag, come in iD.
-  document.addEventListener("click", (e) => {
-    const b = e.target.closest(".wiki-i");
-    if (!b) return;
-    e.preventDefault();
-    const tr = b.closest("tr"), next = tr.nextElementSibling;
-    if (next?.classList.contains("wiki-row")) { next.remove(); b.classList.remove("on"); return; }
-    const row = document.createElement("tr");
-    row.className = "wiki-row";
-    row.innerHTML = `<td colspan="${tr.children.length}"></td>`;
-    tr.after(row);
-    b.classList.add("on");
-    wikiFill(b.previousElementSibling, row.firstChild);
-  });
-
-  // Mouse: anteprima fluttuante dopo un breve indugio sul nome del tag.
-  if (HOVER.matches) {
-    const tip = document.createElement("div");
-    tip.className = "wiki-tip";
-    tip.hidden = true;
-    document.body.appendChild(tip);
-    let showT, hideT, cur = null;
-    const hide = () => { clearTimeout(showT); hideT = setTimeout(() => { tip.hidden = true; cur = null; }, 150); };
-    tip.addEventListener("mouseenter", () => clearTimeout(hideT));
-    tip.addEventListener("mouseleave", hide);
-    // Lo scorrimento del popup sposterebbe il tag sotto l'anteprima: meglio chiuderla.
-    document.addEventListener("scroll", (e) => { if (!tip.contains(e.target)) { tip.hidden = true; cur = null; } }, true);
-    document.addEventListener("mouseover", (e) => {
-      const a = e.target.closest?.(".wiki-k");
-      if (!a || a === cur) return;
-      clearTimeout(hideT); clearTimeout(showT);
-      showT = setTimeout(() => {
-        cur = a;
-        const r = a.getBoundingClientRect();
-        tip.hidden = false;
-        tip.style.left = `${Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8))}px`;
-        const below = r.bottom + 6, h = 260;
-        tip.style.top = below + h < innerHeight ? `${below}px` : "";
-        tip.style.bottom = below + h < innerHeight ? "" : `${innerHeight - r.top + 6}px`;
-        wikiFill(a, tip).then(() => { tip.style.left = `${Math.max(8, Math.min(r.left, innerWidth - tip.offsetWidth - 8))}px`; });
-      }, 300);
-    });
-    document.addEventListener("mouseout", (e) => {
-      const a = e.target.closest?.(".wiki-k");
-      if (a && !a.contains(e.relatedTarget)) hide();
-    });
   }
 
   function badges(d) {
@@ -763,22 +569,8 @@
     return out.join(" ");
   }
 
-  // Pannello dal basso per i telefoni: stessa interfaccia minima di un Popup.
-  const sheetEl = document.getElementById("sheet"), sheetBody = document.getElementById("sheet-body");
-  const closeSheet = () => { sheetEl.hidden = true; sheetBody.innerHTML = ""; };
-  document.getElementById("sheet-close").addEventListener("click", closeSheet);
-  document.addEventListener("keydown", (e) => e.key === "Escape" && closeSheet());
-  function openSheet(lngLat) {
-    sheetEl.hidden = false;
-    // Sposta la mappa perché la stazione resti visibile sopra il pannello.
-    // (il pannello occupa al massimo il 62% dell'altezza: la stazione va al centro della parte libera)
-    map.easeTo({ center: lngLat, offset: [0, -map.getContainer().clientHeight * 0.31], duration: 300 });
-    return { setHTML(h) { sheetBody.innerHTML = h; sheetBody.scrollTop = 0; return this; } };
-  }
-
   async function openPopup(id, lngLat) {
-    const popup = MOBILE.matches ? openSheet(lngLat).setHTML("Caricamento…")
-      : new maplibregl.Popup({ maxWidth: "540px" }).setLngLat(lngLat).setHTML("Caricamento…").addTo(map);
+    const popup = UI.openDetails(lngLat);
     let data;
     try {
       const res = await fetch(`${API}/v1/stations/${encodeURIComponent(id)}`);
@@ -836,7 +628,6 @@
   // ---------------------------------------------------------------- stato e totali
   const fmtDate = (s) => (s ? DATE_FMT.format(new Date(s)) : "sconosciuto");
   async function loadStatus() {
-    const el = document.getElementById("status-details");
     try {
       const s = await (await fetch(`${API}/v1/status`)).json();
       const lagMin = s.osm?.data_timestamp ? (Date.now() - new Date(s.osm.data_timestamp)) / 60000 : Infinity;
@@ -846,18 +637,13 @@
       else if (s.osm?.feed_status && s.osm.feed_status !== "ready") { state = "updating"; text = "Importazione dei dati OSM in corso"; }
       else if (!s.conflation || (s.pending_rebuild && lagMin > 30)) { state = "updating"; text = "Aggiornamento dei dati OSM in corso"; }
       else { state = "ok"; text = "Dati aggiornati"; }
-      statusEl.dataset.state = state;
-      statusBtn.title = text;
-      el.innerHTML = `<div class="state">${esc(text)}</div>
-        <div>Dati PUN aggiornati al${s.pun?.source === "atp" ? " (tramite All The Places)" : ""}: ${esc(s.pun?.run_id ? fmtDate(s.pun.run_end || s.pun.run_start) : "non caricati")}</div>
+      UI.setStatus(state, text, `<div>Dati PUN aggiornati al${s.pun?.source === "atp" ? " (tramite All The Places)" : ""}: ${esc(s.pun?.run_id ? fmtDate(s.pun.run_end || s.pun.run_start) : "non caricati")}</div>
         <div>Dati OSM aggiornati al: ${fmtDate(s.osm?.data_timestamp)}</div>
         <div>Confronto aggiornato ai dati OSM del: ${fmtDate(s.current_as_of || s.conflation?.built_at)}</div>
         <div>Ultimo ricalcolo: ${fmtDate(s.conflation?.built_at)}</div>
-        ${s.warnings?.length ? `<div>${esc(s.warnings.map((w) => w.message).join("; "))}</div>` : ""}`;
+        ${s.warnings?.length ? `<div>${esc(s.warnings.map((w) => w.message).join("; "))}</div>` : ""}`);
     } catch (err) {
-      statusEl.dataset.state = "bad";
-      statusBtn.title = "API non raggiungibile";
-      el.innerHTML = `<div class="state">API non raggiungibile</div><div>${esc(API)}</div>`;
+      UI.setStatus("bad", "API non raggiungibile", `<div>${esc(API)}</div>`);
     }
   }
 
@@ -865,7 +651,7 @@
     try {
       const s = await (await fetch(`${API}/v1/stats`)).json();
       const set = (key, n) => {
-        if (legendItems[key]) legendItems[key].querySelector(".count").innerHTML = ` · <b>${NUM.format(n || 0)}</b> in Italia`;
+        if (legendItems[key]) legendItems[key].querySelector(".lg-n").textContent = NUM.format(n || 0);
       };
       const total = Object.values(s.counts || {}).reduce((a, b) => a + b, 0);
       for (const [t] of MATCH) set("m:" + t, s.counts[t]);
