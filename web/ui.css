@@ -1,5 +1,5 @@
 /* Interfaccia comune dei siti di mappe di giope.re (ricarica, carburanti, parcheggi,
-   segnali, lampioni). Lo stesso file è copiato in ogni repository: ogni modifica va
+   segnali, lampioni, musei, farmacie, Natura 2000). Lo stesso file è copiato in ogni repository: ogni modifica va
    riportata negli altri. Gli stili di un solo sito stanno nel suo style.css. */
 :root {
   --fg: #18202c; --muted: #5b6575; --line: #e4e8ee; --surface: #fff; --raised: #f3f5f8; --hover: #eef1f5;
@@ -12,6 +12,9 @@
 [data-site="fuel"] { --accent: #c2410c; }
 [data-site="parking"] { --accent: #1d5fd1; }
 [data-site="signs"] { --accent: #c01f2e; }
+[data-site="museums"] { --accent: #7e3a93; }
+[data-site="pharmacies"] { --accent: #0f766e; }
+[data-site="natura"] { --accent: #4d7c0f; }
 /* Tema scuro: data-theme sulla pagina; i lampioni sono sempre scuri. */
 :is([data-theme="dark"], [data-site="lights"]) {
   --link: #8ab8ff; --ok: #22b45a; --bad: #ef5350;
@@ -24,6 +27,9 @@
 [data-theme="dark"] [data-site="fuel"] { --accent: #dc5a1e; }
 [data-theme="dark"] [data-site="parking"] { --accent: #3f7ff0; }
 [data-theme="dark"] [data-site="signs"] { --accent: #dd3f4d; }
+[data-theme="dark"] [data-site="museums"] { --accent: #a45cbb; }
+[data-theme="dark"] [data-site="pharmacies"] { --accent: #14948a; }
+[data-theme="dark"] [data-site="natura"] { --accent: #5f8f1f; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; }
@@ -137,7 +143,7 @@ a { color: var(--link); }
 .sheet-body { overflow: auto; overscroll-behavior: contain; padding: 14px 16px calc(16px + env(safe-area-inset-bottom)); }
 .selected-ring { width: 40px; height: 40px; border: 3px solid var(--ring, #2563eb); border-radius: 50%; box-shadow: 0 0 0 2px #fff, inset 0 0 0 1px #fff; pointer-events: none; }
 /* Segnali e parcheggi non sono cerchi: nessun anello (i parcheggi evidenziano la loro area). */
-:is([data-site="signs"], [data-site="parking"]) .selected-ring { display: none; }
+:is([data-site="signs"], [data-site="parking"], [data-site="natura"]) .selected-ring { display: none; }
 .maplibregl-ctrl-top-right { transition: right .15s; }
 .has-details .maplibregl-ctrl-top-right { right: calc(var(--details) + var(--gap)); }
 
