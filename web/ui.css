@@ -1,5 +1,5 @@
 /* Interfaccia comune dei siti di mappe di giope.re (ricarica, carburanti, parcheggi,
-   segnali, lampioni, musei, farmacie, Natura 2000). Lo stesso file è copiato in ogni repository: ogni modifica va
+   segnali, lampioni, musei, farmacie, Natura 2000, trasporti). Lo stesso file è copiato in ogni repository: ogni modifica va
    riportata negli altri. Gli stili di un solo sito stanno nel suo style.css. */
 :root {
   --fg: #18202c; --muted: #5b6575; --line: #e4e8ee; --surface: #fff; --raised: #f3f5f8; --hover: #eef1f5;
@@ -15,6 +15,7 @@
 [data-site="museums"] { --accent: #7e3a93; }
 [data-site="pharmacies"] { --accent: #0f766e; }
 [data-site="natura"] { --accent: #4d7c0f; }
+[data-site="transit"] { --accent: #be185d; }
 /* Tema scuro: data-theme sulla pagina; i lampioni sono sempre scuri. */
 :is([data-theme="dark"], [data-site="lights"]) {
   --link: #8ab8ff; --ok: #22b45a; --bad: #ef5350;
@@ -30,6 +31,7 @@
 [data-theme="dark"] [data-site="museums"] { --accent: #a45cbb; }
 [data-theme="dark"] [data-site="pharmacies"] { --accent: #14948a; }
 [data-theme="dark"] [data-site="natura"] { --accent: #5f8f1f; }
+[data-theme="dark"] [data-site="transit"] { --accent: #db2777; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; overflow: hidden; }

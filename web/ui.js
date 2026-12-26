@@ -1,5 +1,5 @@
 /* Interfaccia comune dei siti di mappe di giope.re (ricarica, carburanti, parcheggi,
-   segnali, lampioni, musei, farmacie, Natura 2000). Lo stesso file è copiato in ogni repository: ogni modifica va
+   segnali, lampioni, musei, farmacie, Natura 2000, trasporti). Lo stesso file è copiato in ogni repository: ogni modifica va
    riportata negli altri. Il sito è scelto da <body data-site="…">.
    Costruisce testata, elenco dei siti, ricerca, stato dei dati e pannello dei dettagli
    attorno al contenuto di #panel-body, e crea la mappa. */
@@ -16,6 +16,7 @@ window.UI = (function () {
     ["museums", "Musei", "Musei e luoghi della cultura", "#7e3a93", "#fff", '<path d="M3 9.500 12 4l9 5.500zM4 20.500h16M6 10v7.500M10 10v7.500M14 10v7.500M18 10v7.500"/>'],
     ["pharmacies", "Farmacie", "PCS: farmacie e parafarmacie", "#0f766e", "#fff", '<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>'],
     ["natura", "Natura 2000", "Siti protetti europei e OSM", "#4d7c0f", "#fff", '<path d="M5 19C3.500 10 9 4.500 20 4c.5 11-5 16.500-13 14.500M4 21c2-5 5-8.500 10-11"/>'],
+    ["transit", "Trasporti", "Linee, fermate e orari", "#be185d", "#fff", '<path d="M6 3.500h12a2 2 0 0 1 2 2V17H4V5.500a2 2 0 0 1 2-2zM4 11.500h16M7 17v3M17 17v3M7.500 14.250h.1M16.500 14.250h.1"/>'],
   ];
   const icon = (paths) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
   const ICON = {
