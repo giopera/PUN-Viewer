@@ -617,9 +617,8 @@
   }
 
   function badges(d) {
-    const badge = (name, desc, color) => `<span title="${esc(desc)}">${UI.badge(name, color)}</span>`;
-    const out = [d.match_type, d.tag_status].filter(Boolean).map((t) => badge(NAME[t], DESC[t], COLOR[t] || TAG_COLOR[t]));
-    if (d.ambiguous) out.push(badge("Ambiguo", AMB_DESC, AMB_COLOR));
+    const out = [d.match_type, d.tag_status].filter(Boolean).map((t) => UI.badge(NAME[t], COLOR[t] || TAG_COLOR[t], DESC[t]));
+    if (d.ambiguous) out.push(UI.badge("Ambiguo", AMB_COLOR, AMB_DESC));
     return out.join("");
   }
 
