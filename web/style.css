@@ -1,10 +1,11 @@
 /* Stili del solo sito; quelli comuni sono in ui.css. */
 
 /* ---------- legenda: simboli */
+/* "+" di "Solo PUN", come nei punti sulla mappa */
+.swatch.plus, .sw.plus { background: linear-gradient(#fff, #fff) center / 60% 2px no-repeat, linear-gradient(#fff, #fff) center / 2px 60% no-repeat; }
 .lg-item .swatch.ring { border: 3px solid; }
 .lg-item .swatch.ring.none { border-style: dashed; border-width: 2px; }
 .lg-item .swatch.halo, .pie-details .sw.halo { background: rgba(124,58,237,.15); border: 2px solid #7c3aed; }
-.lg-item .swatch.plain { background: #94a3b8; }
 .pie-details .sw.ring { border: 2px solid; }
 
 /* ---------- confronto tag */
@@ -16,19 +17,18 @@
 .chip.fewer { background: #ede9fe; color: #5b21b6; }
 .chip.equiv { background: #e0f2fe; color: #075985; }
 .chip.same { background: #dcfce7; color: #166534; }
-.diff-table th, .diff-table td { max-width: 150px; }
+.diff-table .long { overflow-wrap: anywhere; }
 .popup .diff-table td.st { width: 20px; padding-left: 4px; text-align: center; font-weight: 700; }
 .diff-table tr.conflict { background: #fef2f2; }
 .diff-table tr.missing { background: #fffbeb; }
 .diff-table tr.conflict td:not(.st) { font-weight: 600; }
 .diff-table tr.conflict td.st { color: #dc2626; }
 .diff-table tr.missing td.st { color: #b45309; }
-.diff-table tr.partial td.st { color: #ea580c; }
+.diff-table tr.partial td.st { color: #c2410c; }
 .diff-table tr.fewer td.st { color: #7c3aed; }
-.diff-table tr.equiv td.st { color: #0284c7; }
-.diff-table tr.same td.st { color: #16a34a; }
+.diff-table tr.equiv td.st { color: #0369a1; }
+.diff-table tr.same td.st { color: #15803d; }
 .diff-table :is(tr.same, tr.pun, tr.mimit, tr.info, tr.osm) :is(td, th) { color: var(--muted); }
-.diff-table .none { color: #cbd5e1; }
 .diff-table .site-sum { color: var(--muted); font-size: 12px; }
 .popup .cands { margin-top: 12px; }
 .popup .cands ul { margin: 4px 0 0; padding-left: 18px; }
@@ -46,4 +46,6 @@
 [data-theme="dark"] .diff-table tr.conflict td.st { color: #f87171; }
 [data-theme="dark"] .diff-table tr.missing td.st { color: #fbbf24; }
 [data-theme="dark"] .diff-table tr.fewer td.st { color: #a78bfa; }
-[data-theme="dark"] .diff-table .none { color: #566075; }
+[data-theme="dark"] .diff-table tr.partial td.st { color: #fb923c; }
+[data-theme="dark"] .diff-table tr.equiv td.st { color: #38bdf8; }
+[data-theme="dark"] .diff-table tr.same td.st { color: #4ade80; }

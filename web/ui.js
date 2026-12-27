@@ -6,7 +6,7 @@
 window.UI = (function () {
   "use strict";
 
-  // [chiave, nome, descrizione, colore, colore del simbolo, simbolo]
+  // [chiave, nome, descrizione, colore, colore del simbolo, simbolo, non ancora online]
   const SITES = [
     ["charging", "Ricarica", "CSCS: colonnine, PUN e OSM", "#15803d", "#fff", '<path d="M13 2 5 13.5h6L10.5 22 19 10h-6.2z"/>'],
     ["fuel", "Carburanti", "FSCS: distributori e prezzi", "#c2410c", "#fff", '<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16M3 21h12M7 7h4v4H7zM14 12h2a2 2 0 0 1 2 2v3a1.5 1.5 0 0 0 3 0V9l-3-3"/>'],
@@ -15,7 +15,7 @@ window.UI = (function () {
     ["lights", "Lampioni", "Lampioni e strade illuminate", "#f5c542", "#1d1a0c", '<path d="M7 21V7a4 4 0 0 1 8 0v1M4 21h6M11 11a4 4 0 0 1 8 0zM15 14.5v2M11.5 14l-1 1.600M18.5 14l1 1.600"/>'],
     ["museums", "Musei", "Musei e luoghi della cultura", "#7e3a93", "#fff", '<path d="M3 9.500 12 4l9 5.500zM4 20.500h16M6 10v7.500M10 10v7.500M14 10v7.500M18 10v7.500"/>'],
     ["pharmacies", "Farmacie", "PCS: farmacie e parafarmacie", "#0f766e", "#fff", '<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6z"/>'],
-    ["natura", "Natura 2000", "Siti protetti europei e OSM", "#4d7c0f", "#fff", '<path d="M5 19C3.500 10 9 4.500 20 4c.5 11-5 16.500-13 14.500M4 21c2-5 5-8.500 10-11"/>'],
+    ["natura", "Natura 2000", "Siti protetti europei e OSM", "#4d7c0f", "#fff", '<path d="M5 19C3.500 10 9 4.500 20 4c.5 11-5 16.500-13 14.500M4 21c2-5 5-8.500 10-11"/>', true],
     ["transit", "Trasporti", "Linee, fermate e orari", "#be185d", "#fff", '<path d="M6 3.500h12a2 2 0 0 1 2 2V17H4V5.500a2 2 0 0 1 2-2zM4 11.500h16M7 17v3M17 17v3M7.500 14.250h.1M16.500 14.250h.1"/>'],
   ];
   const icon = (paths) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
@@ -25,6 +25,7 @@ window.UI = (function () {
     close: '<path d="M6 6l12 12M18 6 6 18"/>',
     sites: '<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>',
   };
+  const INFO = '<circle cx="12" cy="12" r="9"/><path d="M12 11v5.500M12 7.500v.1"/>';
   const MOON = '<path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/>';
   const SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.700 5.300l-1.400 1.400M6.700 17.300l-1.400 1.400"/>';
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -32,12 +33,14 @@ window.UI = (function () {
   const HOVER = window.matchMedia("(hover: hover)");
   const $ = (id) => document.getElementById(id);
   const html = (markup) => { const t = document.createElement("template"); t.innerHTML = markup.trim(); return t.content.firstElementChild; };
+  const NUM = new Intl.NumberFormat("it-IT", { useGrouping: "always" });
   let map = null;
 
   // ---------------------------------------------------------------- struttura
   const siteKey = document.body.dataset.site;
   const [, siteName, siteDesc, siteColor, siteOn, siteIcon] = SITES.find(([k]) => k === siteKey);
   const panel = $("panel"), body = $("panel-body");
+  $("map").before(panel); // con il tasto Tab il menu viene prima dei comandi della mappa
   panel.prepend(
     html(`<header class="panel-head">
       <button type="button" class="site" id="panel-toggle" aria-controls="panel-menu">
@@ -52,24 +55,31 @@ window.UI = (function () {
       <input type="search" name="q" placeholder="Cerca un luogo" aria-label="Cerca un luogo" autocomplete="off" enterkeyhint="search">
       <div class="search-results" hidden></div></form>`),
     html(`<div class="views" role="group" aria-label="Contenuto del menu">
-      <button type="button" data-view="legend" aria-controls="panel-body">${icon(ICON.filters)}Legenda<span class="flag" hidden></span></button>
+      <button type="button" data-view="legend" aria-controls="panel-body">${icon(ICON.filters)}Legenda e filtri<span class="flag" hidden></span></button>
       <button type="button" data-view="sites" aria-controls="site-menu">${icon(ICON.sites)}Tutti i siti</button></div>`),
     body,
-    html(`<nav class="site-menu" id="site-menu" aria-label="Le altre mappe" hidden>${SITES.map(([k, name, desc, color, on, paths]) =>
+    html(`<nav class="site-menu" id="site-menu" aria-label="Le altre mappe" hidden>${SITES.map(([k, name, desc, color, on, paths, soon]) =>
       `<a href="https://${k}.giope.re/" data-key="${k}"${k === siteKey ? ' aria-current="page"' : ""}>
         <span class="site-icon" style="--c:${color};--on:${on}">${icon(paths)}</span>
-        <span class="site-text"><b>${name}</b><small>${desc}</small></span></a>`).join("")}
+        <span class="site-text"><b>${name}</b><small>${desc}</small></span>${soon && k !== siteKey ? '<span class="soon">In arrivo</span>' : ""}</a>`).join("")}
       <a class="all" href="https://giope.re/">Tutti i siti su giope.re</a></nav>`));
   const about = $("about");
   about.classList.add("about-body");
-  const aboutSection = html(`<section><button type="button" class="about-toggle" aria-expanded="false" aria-controls="about" data-state="loading">
+  const aboutSection = html(`<section class="panel-foot"><button type="button" class="about-toggle" aria-expanded="false" aria-controls="about" data-state="loading">
     <span class="dot"></span><span class="state-text">Caricamento…</span><span class="chev"></span></button></section>`);
-  about.replaceWith(aboutSection);
+  about.remove();
+  menu.append(aboutSection); // resta visibile sotto l'elenco che scorre
   about.hidden = true;
   about.prepend(html('<div id="status-details" class="details"></div>'));
   aboutSection.append(about);
   const filtered = html('<div class="filtered" hidden><span>Alcune categorie sono nascoste</span><button type="button">Mostra tutto</button></div>');
   body.prepend(filtered);
+  // In cima alla legenda: completezza (se il sito la dà) e spiegazioni delle voci.
+  const top = html(`<section class="lg-top"><div class="completeness" hidden></div>
+    <div class="lg-hint"><span>Scegli cosa mostrare</span><button type="button" aria-pressed="false">${icon(INFO)}Spiegazioni</button></div></section>`);
+  $("legend").before(top);
+  const explain = top.querySelector("button");
+  explain.addEventListener("click", () => explain.setAttribute("aria-pressed", String(body.classList.toggle("explained"))));
   document.body.append(
     html('<div class="toasts"><div id="notice" class="toast" role="status" hidden></div><div id="loading" class="toast" hidden><span class="spinner"></span>Caricamento…</div></div>'),
     html(`<section id="sheet" class="sheet" aria-label="Dettagli" hidden><button type="button" id="sheet-close" class="sheet-close" aria-label="Chiudi">${icon(ICON.close)}</button>
@@ -87,6 +97,7 @@ window.UI = (function () {
   }
   function setView(view) { // "legend" o "sites"
     body.hidden = view !== "legend";
+    aboutSection.hidden = view !== "legend";
     siteMenu.hidden = view !== "sites";
     views.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
   }
@@ -100,10 +111,7 @@ window.UI = (function () {
   views.forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
   setView("legend");
   panelToggle.addEventListener("click", () => setPanel(menu.hidden));
-  aboutToggle.addEventListener("click", () => {
-    show(aboutToggle, about, about.hidden);
-    if (!about.hidden) aboutToggle.scrollIntoView({ block: "start", behavior: "smooth" });
-  });
+  aboutToggle.addEventListener("click", () => show(aboutToggle, about, about.hidden));
   $("map").addEventListener("pointerdown", () => { if (MOBILE.matches) setPanel(false); });
   MOBILE.addEventListener("change", () => setPanel(!MOBILE.matches));
   setPanel(!MOBILE.matches);
@@ -115,6 +123,16 @@ window.UI = (function () {
     filtered.hidden = !on;
     panel.querySelectorAll(".flag").forEach((f) => (f.hidden = !on));
     resetFilters = reset;
+  }
+
+  // Quanta parte dell'elenco ufficiale è su OSM: numeri nazionali, che i filtri non
+  // cambiano. text continua la percentuale: "delle stazioni PUN è su OSM". null nasconde.
+  function setCompleteness(found, total, text) {
+    const el = top.firstElementChild;
+    el.hidden = !total;
+    if (!total) return;
+    const pct = found < total ? Math.min(99, Math.round((100 * found) / total)) : 100;
+    el.innerHTML = `<b>${pct}%</b><span>${esc(text)}<small>${NUM.format(found)} su ${NUM.format(total)} in Italia</small></span><i style="--p:${pct}%"></i>`;
   }
 
   // state: ok, updating, bad. details: HTML già sicuro.
@@ -146,7 +164,7 @@ window.UI = (function () {
     document.body.append(tip);
     panel.addEventListener("mouseover", (e) => {
       const item = e.target.closest(".lg-item"), text = item?.querySelector(".tip");
-      tip.hidden = !text;
+      tip.hidden = !text || body.classList.contains("explained");
       if (!text) return;
       tip.innerHTML = text.innerHTML;
       const r = item.getBoundingClientRect();
@@ -158,6 +176,10 @@ window.UI = (function () {
 
   // ---------------------------------------------------------------- ricerca (Nominatim)
   // Una richiesta solo all'invio, come chiedono le regole d'uso di Nominatim.
+  const PLACE = { state: "Regione", province: "Provincia", county: "Provincia", city: "Città", town: "Comune", municipality: "Comune",
+    village: "Comune", hamlet: "Frazione", isolated_dwelling: "Località", locality: "Località", borough: "Municipio", city_district: "Zona",
+    suburb: "Quartiere", quarter: "Quartiere", neighbourhood: "Rione", island: "Isola", postcode: "CAP", road: "Strada", railway: "Ferrovia",
+    building: "Edificio", house: "Edificio", amenity: "Servizio", shop: "Negozio", tourism: "Turismo", historic: "Luogo storico", natural: "Natura" };
   const search = $("search"), results = search.querySelector(".search-results"), input = search.elements.q;
   function goTo(place) {
     const [s, n, w, e] = place.boundingbox.map(Number);
@@ -181,7 +203,8 @@ window.UI = (function () {
       results.innerHTML = places.length ? "" : "<p>Nessun luogo trovato in Italia</p>";
       for (const p of places) {
         const [first, ...rest] = p.display_name.split(", ");
-        const b = html(`<button type="button">${esc(first)}<small>${esc(rest.join(", "))}</small></button>`);
+        const kind = PLACE[p.addresstype];
+        const b = html(`<button type="button">${esc(first)}<small>${kind ? `<b>${kind}</b> · ` : ""}${esc(rest.join(", "))}</small></button>`);
         b.addEventListener("click", () => goTo(p));
         results.append(b);
       }
@@ -239,7 +262,22 @@ window.UI = (function () {
     return { ...style, layers: style.layers.map((l) => (l.paint ? { ...l, paint: invert(l.paint) } : l)) };
   }
 
+  // Nomi in italiano per nazioni, città, regioni, mari e fiumi; il resto (strade, paesi,
+  // negozi) usa il nome locale, così i nomi bilingui restano interi.
+  const WIDE = /country|capital|city|state|water|lake|river|airport/i;
+  const nameField = (l) => (/name:en/.test(JSON.stringify(l.layout?.["text-field"]) || "")
+    ? (WIDE.test(l.id) ? ["coalesce", ["get", "name:it"], ["get", "name"]] : ["coalesce", ["get", "name:latin"], ["get", "name"]]) : null);
+  const italian = (style) => ({ ...style, layers: style.layers.map((l) => {
+    const field = nameField(l);
+    return field ? { ...l, layout: { ...l.layout, "text-field": field } } : l;
+  }) });
+  const LOCALE = { "NavigationControl.ZoomIn": "Ingrandisci", "NavigationControl.ZoomOut": "Riduci", "NavigationControl.ResetBearing": "Rimetti il nord in alto",
+    "GeolocateControl.FindMyLocation": "Vai alla mia posizione", "GeolocateControl.LocationNotAvailable": "Posizione non disponibile",
+    "AttributionControl.ToggleAttribution": "Mostra le fonti della mappa", "Popup.Close": "Chiudi", "Map.Title": "Mappa", "Marker.Title": "Punto sulla mappa" };
+  const ITALY = [[6.6, 35.4], [18.6, 47.1]];
+
   function createMap(cfg, options) {
+    const placed = /^#\d/.test(location.hash) || !!options?.center; // posizione già scelta
     let maptiler = !!cfg.maptilerKey;
     const maptilerUrl = () => {
       const name = cfg.maptilerMap || "openstreetmap";
@@ -256,6 +294,7 @@ window.UI = (function () {
       center: cfg.center,
       zoom: cfg.zoom,
       hash: true,
+      locale: LOCALE,
       // Il piano gratuito MapTiler richiede l'attribuzione sempre visibile.
       attributionControl: { compact: !maptiler },
       // Lo stile locale usa https://basemap.invalid/ per i propri sprite e font.
@@ -278,7 +317,7 @@ window.UI = (function () {
         const style = await loadStyle(url);
         if (dark !== (themed && isDark())) return; // tema cambiato di nuovo nel frattempo
         shownDark = dark;
-        map.setStyle(dark && !maptiler ? darken(style) : style, loaded ? { transformStyle: keepOwn } : {});
+        map.setStyle(italian(dark && !maptiler ? darken(style) : style), loaded ? { transformStyle: keepOwn } : {});
       } catch (err) {
         if (maptiler) fallBack(err); else console.error(err);
       }
@@ -295,6 +334,7 @@ window.UI = (function () {
     });
     map.once("style.load", () => {
       loaded = true;
+      for (const l of map.getStyle().layers) { const field = nameField(l); if (field) map.setLayoutProperty(l.id, "text-field", field); }
       restyle = () => { if (shownDark !== isDark()) setBasemap(); };
       if (themed) restyle();
     });
@@ -307,6 +347,7 @@ window.UI = (function () {
     map.addControl(new maplibregl.ScaleControl(), "bottom-right");
     const pad = () => map.setPadding({ left: MOBILE.matches ? 0 : panel.offsetWidth + 12 }); // il centro è nella parte libera
     pad();
+    if (!placed) map.fitBounds(ITALY, { duration: 0, padding: MOBILE.matches ? { top: 76, bottom: 30, left: 4, right: 4 } : { top: 12, bottom: 30, left: 12, right: 56 } });
     MOBILE.addEventListener("change", pad);
     linkSites();
     map.on("moveend", linkSites);
@@ -381,26 +422,38 @@ window.UI = (function () {
   // setHTML non fa nulla se nel frattempo il pannello è stato chiuso o riaperto.
   const sheet = $("sheet"), sheetBody = $("sheet-body");
   let current = null;
+  // Con un id l'indirizzo della pagina contiene l'oggetto aperto (?r=id) e si può
+  // condividere; linkedId è quello con cui la pagina è stata aperta: lo riapre il sito.
+  const linkedId = new URLSearchParams(location.search).get("r");
+  function setLink(id) {
+    const url = new URL(location.href);
+    if (id == null) url.searchParams.delete("r"); else url.searchParams.set("r", id);
+    history.replaceState(history.state, "", url);
+  }
+  // Sui telefoni le fonti della mappa stanno sopra al pannello.
+  new ResizeObserver(() => document.body.style.setProperty("--sheet", `${sheet.offsetHeight}px`)).observe(sheet);
   function closeDetails() {
     if (!current) return;
-    const { marker, onClose } = current;
+    const { marker, onClose, id } = current;
     current = null;
     marker.remove();
     sheet.hidden = true;
     sheetBody.innerHTML = "";
     document.body.classList.remove("has-details");
+    if (id != null) setLink(null);
     onClose?.();
   }
   // Centro esatto di un punto cliccato: la geometria di queryRenderedFeatures è arrotondata
   // alla tile (si sposta ingrandendo), quindi i punti portano lon e lat tra le proprietà.
   const withPoint = (f, [lon, lat] = f.geometry.coordinates) => ({ ...f, properties: { ...f.properties, lon, lat } });
   const pointOf = (f) => [f.properties.lon, f.properties.lat];
-  function openDetails(lngLat, onClose) {
+  function openDetails(lngLat, onClose, id) {
     closeDetails();
     const ring = document.createElement("div");
     ring.className = "selected-ring";
-    const me = { onClose, marker: new maplibregl.Marker({ element: ring, subpixelPositioning: true }).setLngLat(lngLat).addTo(map) };
+    const me = { onClose, id, marker: new maplibregl.Marker({ element: ring, subpixelPositioning: true }).setLngLat(lngLat).addTo(map) };
     current = me;
+    if (id != null) setLink(id);
     sheet.hidden = false;
     document.body.classList.add("has-details");
     sheetBody.innerHTML = '<div class="popup muted">Caricamento…</div>';
@@ -416,6 +469,21 @@ window.UI = (function () {
   }
   $("sheet-close").addEventListener("click", closeDetails);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDetails(); });
+
+  // ---------------------------------------------------------------- colori leggibili
+  // Testo bianco dove il contrasto basta (4,5:1), altrimenti nero, che allora basta sempre.
+  function luminance(color) {
+    const rgb = color[0] === "#" ? color.slice(1).match(color.length < 7 ? /./g : /../g).map((h) => parseInt(h.length < 2 ? h + h : h, 16)) : color.match(/[\d.]+/g).map(Number);
+    const [r, g, b] = rgb.map((v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  const textOn = (color) => (1.05 / (luminance(color) + 0.05) >= 4.5 ? "#fff" : "#000");
+  // Etichetta con il colore di una categoria, più scuro della mappa dove serve al testo.
+  const DEEP = { "#16a34a": "#15803d", "#4ade80": "#15803d", "#0891b2": "#0e7490", "#0d9488": "#0f766e", "#ea580c": "#c2410c" };
+  function badge(label, color, title) {
+    const c = DEEP[color] || color;
+    return `<span class="badge"${title ? ` title="${esc(title)}"` : ""} style="background:${c};color:${textOn(c)}">${esc(label)}</span>`;
+  }
 
   // ---------------------------------------------------------------- pulsanti
   // Messaggio temporaneo al posto del testo di un pulsante.
@@ -437,7 +505,7 @@ window.UI = (function () {
 
   function wikiKey(k, v) {
     const a = { k, v: v == null ? "" : String(v) };
-    return `<a class="wiki-k" href="${esc(wikiUrl(`Key:${k}`))}" target="_blank" rel="noopener" data-wiki="${esc(JSON.stringify(a))}">${esc(k)}</a>`
+    return `<a class="wiki-k" href="${esc(wikiUrl(`Key:${k}`))}" target="_blank" rel="noopener" data-wiki="${esc(JSON.stringify(a))}">${esc(k).replace(/[:_]/g, "$&<wbr>")}</a>`
       + `<button type="button" class="wiki-i" aria-label="Informazioni sul tag ${esc(k)}" title="Informazioni sul tag">ⓘ</button>`;
   }
 
@@ -557,7 +625,7 @@ window.UI = (function () {
   // Pulsanti per modificare un oggetto esistente (type: node, way, relation).
   function editButtons(type, id, [lon, lat], changeset) {
     const hash = new URLSearchParams(changeset).toString().replace(/\+/g, "%20");
-    return `<div class="editors"><a class="ed" href="https://www.openstreetmap.org/edit?editor=id&${type}=${id}#${esc(hash)}" target="_blank" rel="noopener">Modifica in iD</a>
+    return `<div class="editors"><a class="ed primary" href="https://www.openstreetmap.org/edit?editor=id&${type}=${id}#${esc(hash)}" target="_blank" rel="noopener">Modifica in iD</a>
       <button type="button" class="ed" data-edit="${esc(JSON.stringify({ select: type + id, lon, lat, changeset }))}">Apri in JOSM</button></div>`;
   }
   document.addEventListener("click", async (e) => {
@@ -581,5 +649,5 @@ window.UI = (function () {
       <table>${keys.map((k) => `<tr><th>${wikiKey(k, tags[k])}</th><td>${esc(tags[k])}</td></tr>`).join("")}</table></details>`;
   }
 
-  return { esc, MOBILE, HOVER, createMap, tileLoader, getJSON, errorText, withPoint, pointOf, openDetails, closeDetails, setStatus, setFiltered, setPanel, notice, flash, wikiKey, tagsTable, editButtons };
+  return { esc, MOBILE, HOVER, createMap, tileLoader, getJSON, errorText, withPoint, pointOf, openDetails, closeDetails, linkedId, setStatus, setCompleteness, setFiltered, setPanel, notice, flash, wikiKey, tagsTable, editButtons, badge, textOn };
 })();
