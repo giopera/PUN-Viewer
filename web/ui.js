@@ -207,7 +207,7 @@ window.UI = (function () {
       return `<li><button type="button" class="obj" data-i="${i}" data-id="${esc(row.id)}">${row.color ? swatch(row.color, row.mark) : ""}${row.before || ""}<span class="name"><b>${esc(row.title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button></li>`;
     }).join("");
     listNote.textContent = text || (!total ? "Nessun oggetto nella vista. Sposta la mappa o mostra tutte le categorie."
-      : total > listed.length ? `Altri ${num(total - listed.length)} più lontani: ingrandisci la mappa per vederli.` : "");
+      : total > listed.length ? `Altri ${num(total - listed.length)}${listed[0].away ? " più lontani" : ""}: ingrandisci la mappa per vederli.` : "");
     listNote.hidden = !listNote.textContent;
     if (focused != null) focusRow(focused);
   }
