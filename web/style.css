@@ -1,14 +1,7 @@
 /* Stili del solo sito; quelli comuni sono in ui.css. */
 
-/* ---------- legenda: simboli */
-.swatch svg, .sw svg { display: block; width: 100%; height: 100%; padding: 1px; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; }
-.swatch.ring, .sw.ring { fill: none; }
+/* ---------- legenda: alone delle stazioni ambigue */
 .lg-item .swatch.halo, .pie-details .sw.halo { background: rgba(124,58,237,.15); border: 2px solid #7c3aed; }
-.lg-ring, .pie-details .ring-name span { font-weight: 400; color: var(--muted); }
-.pie-details .sw { width: 12px; height: 12px; vertical-align: -2px; }
-.pie-details .ring-name th { padding: 5px 0 1px; font-size: 12px; font-weight: 600; text-align: left; }
-
-.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---------- confronto tag */
 .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 12px; }

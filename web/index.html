@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Ricarica (CSCS) · Punti di ricarica e OpenStreetMap</title>
+  <title>Ricarica · Quali colonnine mancano su OpenStreetMap</title>
   <meta name="description" content="Quali colonnine di ricarica mancano su OpenStreetMap: il registro ufficiale (Piattaforma Unica Nazionale, PUN) confrontato con la mappa.">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="giope.re">
   <meta property="og:locale" content="it_IT">
   <meta property="og:url" content="https://charging.giope.re/">
-  <meta property="og:title" content="Ricarica: quali colonnine mancano su OpenStreetMap">
+  <meta property="og:title" content="Ricarica: quali colonnine mancano su OSM">
   <meta property="og:description" content="Quali colonnine di ricarica mancano su OpenStreetMap: il registro ufficiale (Piattaforma Unica Nazionale, PUN) confrontato con la mappa.">
   <meta property="og:image" content="https://charging.giope.re/og.jpg">
   <meta property="og:image:width" content="1200">
@@ -21,7 +21,7 @@
   <script>/* Tema scelto su un sito di giope.re, altrimenti quello del sistema (vedi ui.js). */
     document.documentElement.dataset.theme = (document.cookie.match(/(?:^|; )giope_theme=(light|dark)/) || [])[1]
       || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");</script>
-  <link rel="stylesheet" href="maplibre-gl.css?v=4.7.1">
+  <link rel="stylesheet" href="vendor/maplibre-gl.css">
   <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="style.css">
 </head>
@@ -41,7 +41,7 @@
     </div>
   </aside>
 
-  <script src="maplibre-gl.js?v=4.7.1"></script>
+  <script src="vendor/maplibre-gl.js"></script>
   <script src="ui.js"></script>
   <script src="config.js"></script>
   <script src="app.js"></script>

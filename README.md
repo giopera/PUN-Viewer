@@ -264,8 +264,7 @@ links) are the same files in all the giope.re map sites. The
 `data-site` attribute of `<body>` selects the site. After a change, copy both files to the other
 repositories.
 
-`web/maplibre-gl.js` and `web/maplibre-gl.css` are the unchanged files of MapLibre GL JS 4.7.1
-(BSD-3-Clause), served with the site. `web/og.jpg` is the preview image of shared links.
+`web/vendor/` holds the unchanged files of MapLibre GL JS 4.7.1 (BSD-3-Clause), served with the site. `web/og.jpg` is the preview image of shared links.
 
 ## Development
 
