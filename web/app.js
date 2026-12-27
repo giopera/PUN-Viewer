@@ -29,7 +29,7 @@
   ];
   const AMB_COLOR = "#7c3aed", AMB_DESC = "Altri oggetti OSM vicini sono candidati altrettanto plausibili";
   const FOUND = ["ref", "near", "probable", "shared"]; // abbinamenti che contano come "presente su OSM"
-  const TODO = ["pun_only", "conflict"]; // voci che chiedono un intervento, in evidenza nella legenda
+  const TODO = ["pun_only", "missing", "conflict"]; // voci che chiedono un intervento, in evidenza nella legenda
   // Segni bianchi dentro i punti (su 12 × 12) e tratti e vuoti degli anelli dei tag (in
   // gradi): le categorie si distinguono anche senza i colori. Sono gli stessi disegni di
   // UI.swatch e UI.ring.
@@ -691,12 +691,14 @@
     const summary = hasPun && hasOsm ? ["conflict", "missing", "partial", "fewer", "equiv", "same"].filter((s) => counts[s])
       .map((s) => `<span class="chip ${s}">${STATES[s].icon} ${counts[s]} ${STATES[s][counts[s] === 1 ? "one" : "many"]}</span>`).join("") : "";
     const none = '<span class="none">—</span>';
+    const both = hasPun && hasOsm; // con una fonte sola non c'è nulla da confrontare
     const body = rows.map((r) => `<tr class="${r.st}" title="${STATES[r.st].label}">
-        <td class="st"><span aria-hidden="true">${STATES[r.st].icon}</span><span class="sr-only">${STATES[r.st].label}</span></td><th>${wikiKey(r.k, r.ov ?? r.pv)}</th>
+        <th>${wikiKey(r.k, r.ov ?? r.pv)}</th>
         ${hasPun ? `<td>${r.pv == null ? none : soft(r.pv)}${r.site != null ? ` <span class="site-sum" title="Somma delle voci PUN dello stesso sito">(sito: ${soft(r.site)})</span>` : ""}</td>` : ""}
-        ${hasOsm ? `<td>${r.ov == null ? none : soft(r.ov)}</td>` : ""}</tr>`).join("");
+        ${hasOsm ? `<td>${r.ov == null ? none : soft(r.ov)}</td>` : ""}
+        ${both ? `<td class="st"><span aria-hidden="true">${STATES[r.st].icon}</span><span class="sr-only">${STATES[r.st].label}</span></td>` : ""}</tr>`).join("");
     return `${summary ? `<div class="chips">${summary}</div>` : ""}
-      <table class="diff-table"><tr><th><span class="sr-only">Stato</span></th><th>Tag</th>${hasPun ? "<th>PUN</th>" : ""}${hasOsm ? "<th>OSM</th>" : ""}</tr>${body}</table>`;
+      <table class="diff-table"><tr><th>Tag</th>${hasPun ? "<th>PUN</th>" : ""}${hasOsm ? "<th>OSM</th>" : ""}${both ? '<th class="st">Stato</th>' : ""}</tr>${body}</table>`;
   }
 
   function badges(d) {
