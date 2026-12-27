@@ -254,11 +254,13 @@ It loads stations for the visible area, colours them by match type, draws a line
 from each PUN position to its OSM position, and shows a side-by-side tag
 comparison with links to OSM, iD and JOSM (including "add in JOSM" with
 pre-filled tags for stations missing from OSM).
+The legend starts with the share of PUN stations found on OSM (every match type except `pun_only`).
+An open station is kept in the address as `?r=<station id>`, so the link can be shared.
 Test it locally against a local API with
 `python -m http.server -d web 5173` and then open `http://localhost:5173/?api=http://localhost:8080`.
 
 `web/ui.css` and `web/ui.js` (header, site menu, place search, status, details panel, tag tables, editor
-links) are the same files in all five map sites: charging, fuel, parking, signs and lights. The
+links) are the same files in all the giope.re map sites. The
 `data-site` attribute of `<body>` selects the site. After a change, copy both files to the other
 repositories.
 
