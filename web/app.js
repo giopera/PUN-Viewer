@@ -30,17 +30,18 @@
   const AMB_COLOR = "#7c3aed", AMB_DESC = "Altri oggetti OSM vicini sono candidati altrettanto plausibili";
   const FOUND = ["ref", "near", "probable", "shared"]; // abbinamenti che contano come "presente su OSM"
   const TODO = ["pun_only", "conflict"]; // voci che chiedono un intervento, in evidenza nella legenda
-  // Segni bianchi dentro i punti (disegnati su 12 × 12) e tratti degli anelli dei tag (in
-  // percentuale del giro): le categorie si distinguono anche senza i colori.
-  const MARK = { // gli stessi disegni di UI.swatch
-    ref: "M2.5 4h7M2.5 8h7",                      // =
-    near: "M6 5.4a.6.6 0 1 0 .01 0",              // punto
-    probable: "M2 7c1.300-2.600 2.800-2.300 4-1s2.700 1.600 4-1", // ~
-    shared: "M4 2.500v7M8 2.500v7",               // due barre
-    pun_only: "M6 1.500v9M1.500 6h9",             // +
-    osm_only: "M2 6h8",                           // −
+  // Segni bianchi dentro i punti (su 12 × 12) e tratti e vuoti degli anelli dei tag (in
+  // gradi): le categorie si distinguono anche senza i colori. Sono gli stessi disegni di
+  // UI.swatch e UI.ring.
+  const MARK = {
+    ref: "M2.800 4.300h6.400M2.800 7.700h6.400",
+    near: "M6 5.300a.7.7 0 1 0 .01 0z",
+    probable: "M2.400 6.900c1.200-2.400 2.400-2.400 3.600-.9s2.400 1.500 3.600-.9",
+    shared: "M4.200 2.900v6.200M7.800 2.900v6.200",
+    pun_only: "M6 2.400v7.200M2.400 6h7.200",
+    osm_only: "M2.600 6h6.800",
   };
-  const DASH = { ok: [], missing: [30, 20], conflict: [8, 4.5] }; // intero, con due vuoti, tratteggiato
+  const DASH = { ok: [], missing: [130, 50], conflict: [35, 25] }; // intero, con due vuoti, tratteggiato
   const MARK_NAME = { ref: "code", near: "near", probable: "probable", shared: "shared", pun_only: "missing", osm_only: "osm" };
   const COLOR = Object.fromEntries(MATCH.map(([t, c]) => [t, c]));
   const NAME = Object.fromEntries([...MATCH, ...TAGS].map(([t, , n]) => [t, n]));
@@ -171,7 +172,9 @@
     g.scale(ratio, ratio);
     g.translate(half, half);
     const circle = (radius, dash = []) => {
-      g.setLineDash(dash.map((v) => (v / 100) * 2 * Math.PI * radius));
+      const deg = (2 * Math.PI * radius) / 360;
+      g.setLineDash(dash.map((v) => v * deg));
+      g.lineDashOffset = ((dash[0] || 0) / 2) * deg;
       g.beginPath();
       g.arc(0, 0, radius, 0, 2 * Math.PI);
     };
@@ -350,7 +353,7 @@
     const tiles = visibleTiles();
     const missing = tiles.filter(([z, x, y]) => !cached(z, x, y));
     render();
-    if (!missing.length) return UI.dataError(null);
+    if (!missing.length) return showFailure(null);
     const loading = document.getElementById("loading");
     loading.hidden = false;
     loads++;
@@ -364,13 +367,19 @@
     }));
     if (--loads > 0) return;
     loading.hidden = true;
-    // Una mappa vuota sembrerebbe senza stazioni: se mancano dati si dice.
-    UI.dataError(visibleTiles().every(([z, x, y]) => cached(z, x, y)) ? null : failed, retry);
+    showFailure(visibleTiles().every(([z, x, y]) => cached(z, x, y)) ? null : failed);
   }
 
+  // Una mappa vuota sembrerebbe senza stazioni: se mancano dati si dice. Senza errori si
+  // toglie solo questo avviso, non gli altri.
+  let failureShown = false;
+  function showFailure(err) {
+    if (err || failureShown) UI.dataError(err, retry);
+    failureShown = !!err;
+  }
   let linked = UI.linkedId; // stazione dell'indirizzo ancora da aprire
   function retry() {
-    UI.dataError(null);
+    showFailure(null);
     loadStatus();
     loadStats();
     if (linked) openLinked(linked);
@@ -706,7 +715,7 @@
       openPopup(id, [lon, lat], data);
     } catch (err) {
       console.error(id, err);
-      if (err.status !== 404) return UI.dataError(err, retry);
+      if (err.status !== 404) return showFailure(err);
       linked = null;
       UI.notice("La stazione del collegamento non è disponibile", "Chiudi", () => UI.notice(""));
     }
