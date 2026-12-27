@@ -121,6 +121,7 @@ window.UI = (function () {
     aboutSection.hidden = view !== "legend";
     objectList.hidden = view !== "list";
     siteMenu.hidden = view !== "sites";
+    menu.scrollTop = 0;
     views.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.view === view)));
     drawObjects();
   }
@@ -135,7 +136,10 @@ window.UI = (function () {
   views.forEach((b) => b.addEventListener("click", () => setView(b.dataset.view)));
   setView("legend");
   panelToggle.addEventListener("click", () => setPanel(menu.hidden));
-  aboutToggle.addEventListener("click", () => show(aboutToggle, about, about.hidden));
+  aboutToggle.addEventListener("click", () => {
+    show(aboutToggle, about, about.hidden);
+    if (!about.hidden && MOBILE.matches) aboutSection.scrollIntoView({ block: "start" }); // si apre sotto la parte visibile
+  });
   $("map").addEventListener("pointerdown", () => { if (MOBILE.matches) setPanel(false); });
   MOBILE.addEventListener("change", () => setPanel(!MOBILE.matches));
   setPanel(!MOBILE.matches);
@@ -203,8 +207,9 @@ window.UI = (function () {
     listTitle.innerHTML = `${esc(objects.title)}${text ? "" : `<span class="lg-scope">${num(total)}</span>`}`;
     const focused = listRows.contains(document.activeElement) ? document.activeElement.dataset.id : null;
     listRows.innerHTML = listed.map((row, i) => {
-      const sub = [row.sub, row.away && awayText(row.away).replace(/ /g, "\u00a0")].filter(Boolean).join(" · ");
-      return `<li><button type="button" class="obj" data-i="${i}" data-id="${esc(row.id)}">${row.color ? swatch(row.color, row.mark) : ""}${row.before || ""}<span class="name"><b>${esc(row.title)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span></button></li>`;
+      // Ogni parte è un riquadro a sé: quando va a capo, il punto che la precede sparisce (ui.css).
+      const sub = [...(row.sub || "").split(" · "), row.away && awayText(row.away)].filter(Boolean).map((part) => `<span>${esc(part)}</span>`).join(" ");
+      return `<li><button type="button" class="obj" data-i="${i}" data-id="${esc(row.id)}">${row.color ? swatch(row.color, row.mark) : ""}${row.before || ""}<span class="name"><b>${esc(row.title)}</b>${sub ? `<small><span class="parts">${sub}</span></small>` : ""}</span></button></li>`;
     }).join("");
     listNote.textContent = text || (!total ? "Nessun oggetto nella vista. Sposta la mappa o mostra tutte le categorie."
       : total > listed.length ? `Altri ${num(total - listed.length)}${listed[0].away ? " più lontani" : ""}: ingrandisci la mappa per vederli.` : "");
@@ -260,7 +265,7 @@ window.UI = (function () {
     el.append(b);
   }
   // Dati non arrivati: avviso con "Riprova"; senza errore lo toglie.
-  const dataError = (err, retry) => (err ? notice(errorText(err), "Riprova", retry) : notice(""));
+  const dataError = (err, retry) => (err ? notice(err.status === 503 ? errorText(err) : "Dati non disponibili", "Riprova", retry) : notice(""));
   // Primi oggetti disegnati: finisce "Caricamento della mappa…".
   function drawn() { $("map-loading").hidden = true; }
 
@@ -330,7 +335,12 @@ window.UI = (function () {
       searchMessage("Ricerca non disponibile, riprova tra poco");
     }
   });
-  input.addEventListener("input", () => { if (!input.value) results.hidden = true; });
+  // Mentre si scrive non parte nessuna richiesta: un pulsante dice come avviare la ricerca.
+  input.addEventListener("input", () => {
+    const q = input.value.trim();
+    results.hidden = !q;
+    if (q) results.innerHTML = `<button type="submit" class="go">Cerca “${esc(q)}”</button>`;
+  });
 
   // ---------------------------------------------------------------- tema chiaro o scuro
   // Segue il sistema, salvo una scelta salvata nel cookie giope_theme, comune a tutti i
@@ -542,7 +552,7 @@ window.UI = (function () {
     map.addControl(new maplibregl.ScaleControl(), "bottom-right");
     const pad = () => map.setPadding({ left: MOBILE.matches ? 0 : panel.offsetWidth + 12 }); // il centro è nella parte libera
     pad();
-    if (!placed) map.fitBounds(ITALY, { duration: 0, padding: MOBILE.matches ? { top: 76, bottom: 30, left: 4, right: 4 } : { top: 12, bottom: 30, left: 12, right: 56 } });
+    if (!placed) map.fitBounds(ITALY, { duration: 0, padding: MOBILE.matches ? { top: 76, bottom: 30, left: 4, right: 4 } : { top: 40, bottom: 30, left: 12, right: 56 } });
     MOBILE.addEventListener("change", pad);
     linkSites();
     map.on("moveend", () => { linkSites(); refreshObjects(); });

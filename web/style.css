@@ -13,7 +13,8 @@
 .chip.equiv { background: #e0f2fe; color: #075985; }
 .chip.same { background: #dcfce7; color: #166534; }
 .diff-table .long { overflow-wrap: anywhere; }
-.popup .diff-table td.st { width: 20px; padding-left: 4px; text-align: center; font-weight: 700; }
+.popup .diff-table :is(td, th).st { width: 40px; padding-right: 0; text-align: center; }
+.popup .diff-table td.st { font-weight: 700; }
 .diff-table tr.conflict { background: #fef2f2; }
 .diff-table tr.missing { background: #fffbeb; }
 .diff-table tr.conflict td:not(.st) { font-weight: 600; }
