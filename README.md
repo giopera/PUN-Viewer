@@ -264,6 +264,8 @@ links) are the same files in all the giope.re map sites. The
 `data-site` attribute of `<body>` selects the site. After a change, copy both files to the other
 repositories.
 
+`web/vendor/` holds the unchanged files of MapLibre GL JS 4.7.1 (BSD-3-Clause), served with the site. `web/og.jpg` is the preview image of shared links.
+
 ## Development
 
 The backend (`backend/`) is written in Go: one binary, `cscs`, runs the API

@@ -1,12 +1,7 @@
 /* Stili del solo sito; quelli comuni sono in ui.css. */
 
-/* ---------- legenda: simboli */
-/* "+" di "Solo PUN", come nei punti sulla mappa */
-.swatch.plus, .sw.plus { background: linear-gradient(#fff, #fff) center / 60% 2px no-repeat, linear-gradient(#fff, #fff) center / 2px 60% no-repeat; }
-.lg-item .swatch.ring { border: 3px solid; }
-.lg-item .swatch.ring.none { border-style: dashed; border-width: 2px; }
+/* ---------- legenda: alone delle stazioni ambigue */
 .lg-item .swatch.halo, .pie-details .sw.halo { background: rgba(124,58,237,.15); border: 2px solid #7c3aed; }
-.pie-details .sw.ring { border: 2px solid; }
 
 /* ---------- confronto tag */
 .chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 12px; }

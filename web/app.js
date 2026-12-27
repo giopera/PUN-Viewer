@@ -30,12 +30,24 @@
   const AMB_COLOR = "#7c3aed", AMB_DESC = "Altri oggetti OSM vicini sono candidati altrettanto plausibili";
   const FOUND = ["ref", "near", "probable", "shared"]; // abbinamenti che contano come "presente su OSM"
   const TODO = ["pun_only", "conflict"]; // voci che chiedono un intervento, in evidenza nella legenda
+  // Segni bianchi dentro i punti (su 12 × 12) e tratti e vuoti degli anelli dei tag (in
+  // gradi): le categorie si distinguono anche senza i colori. Sono gli stessi disegni di
+  // UI.swatch e UI.ring.
+  const MARK = {
+    ref: "M2.800 4.300h6.400M2.800 7.700h6.400",
+    near: "M6 5.300a.7.7 0 1 0 .01 0z",
+    probable: "M2.400 6.900c1.200-2.400 2.400-2.400 3.600-.9s2.400 1.500 3.600-.9",
+    shared: "M4.200 2.900v6.200M7.800 2.900v6.200",
+    pun_only: "M6 2.400v7.200M2.400 6h7.200",
+    osm_only: "M2.600 6h6.800",
+  };
+  const DASH = { ok: [], missing: [130, 50], conflict: [35, 25] }; // intero, con due vuoti, tratteggiato
+  const MARK_NAME = { ref: "code", near: "near", probable: "probable", shared: "shared", pun_only: "missing", osm_only: "osm" };
   const COLOR = Object.fromEntries(MATCH.map(([t, c]) => [t, c]));
   const NAME = Object.fromEntries([...MATCH, ...TAGS].map(([t, , n]) => [t, n]));
   const DESC = Object.fromEntries([...MATCH, ...TAGS].map(([t, , , d]) => [t, d]));
   const TAG_COLOR = Object.fromEntries(TAGS.map(([t, c]) => [t, c]));
   const OSM_TYPE = { n: "node", w: "way", r: "relation" };
-  const NUM = new Intl.NumberFormat("it-IT");
   const PCT = new Intl.NumberFormat("it-IT", { style: "percent", maximumFractionDigits: 1 });
   const PCT0 = new Intl.NumberFormat("it-IT", { style: "percent", maximumFractionDigits: 0 });
   const DATE_FMT = new Intl.DateTimeFormat("it-IT", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Rome" });
@@ -74,7 +86,7 @@
 
   const saveFilters = () => localStorage.setItem("pv-filters", JSON.stringify([...enabled]));
   // Una voce della legenda; stateAttr dice ai lettori di schermo se è attiva.
-  function legendItem(key, stateAttr, className, content) {
+  function legendItem(parent, key, stateAttr, className, content) {
     const btn = document.createElement("button");
     btn.className = `lg-item ${className}`;
     btn.type = "button";
@@ -88,17 +100,14 @@
     });
     showState();
     legendItems[key] = { btn, showState };
-    legendEl.appendChild(btn);
+    parent.append(btn);
     return btn;
   }
-  function legendGroup(title, note, prefix, items, swatch) {
-    const h = document.createElement("div");
-    h.className = "lg-title";
-    h.innerHTML = `${title}${note ? `<span class="lg-scope">${note}</span>` : ""}`;
-    legendEl.appendChild(h);
-    for (const [t, color, name, desc] of items) {
-      legendItem(prefix + t, "aria-pressed", TODO.includes(t) ? "act" : "",
-        `${swatch(t, color)}<span class="name">${name}</span><span class="lg-n"></span><span class="tip">${desc}</span>`);
+  function legendGroup(title, options, prefix, items, swatch) {
+    const box = UI.legendGroup(title, options);
+    for (const [t, , name, desc] of items) {
+      legendItem(box, prefix + t, "aria-pressed", TODO.includes(t) ? "act" : "",
+        `${swatch(t)}<span class="name">${name}</span><span class="lg-n"></span><span class="tip">${desc}</span>`);
     }
   }
   const filtersActive = () => enabled.has(ONLY_AMB) || !ALL_KEYS.every((k) => enabled.has(k));
@@ -114,13 +123,14 @@
   legendEl.addEventListener("click", () => setTimeout(updateFilteredBadge));
   updateFilteredBadge();
 
-  // Simbolo di un abbinamento: "Solo PUN" ha un "+" anche qui, come i punti sulla mappa.
-  const matchSwatch = (cls, t) => `<span class="${cls}${t === "pun_only" ? " plus" : ""}" style="background-color:${COLOR[t]}"></span>`;
-  legendGroup("Abbinamento", "in Italia", "m:", MATCH, (t) => matchSwatch("swatch", t));
-  legendGroup("Tag", "", "t:", TAGS, (t, c) => `<span class="swatch ring${t === "none" ? " none" : ""}" style="border-color:${c}"></span>`);
+  // Simboli della legenda e dei riquadri, con gli stessi segni dei punti sulla mappa.
+  const matchSwatch = (t) => UI.swatch(COLOR[t], MARK_NAME[t]);
+  const tagSwatch = (t) => UI.ring(TAG_COLOR[t], t);
+  legendGroup("Abbinamento", { ring: "anello esterno", scope: "in Italia" }, "m:", MATCH, matchSwatch);
+  legendGroup("Tag", { ring: "anello medio" }, "t:", TAGS, tagSwatch);
   // Interruttore: spento non nasconde nulla, acceso lascia solo le stazioni ambigue.
-  const onlyAmb = legendItem(ONLY_AMB, "aria-checked", "lg-switch",
-    `<span class="swatch halo"></span><span class="name">Solo Ambigui</span><span class="lg-n"></span><span class="tip">Mostra solo le stazioni con più oggetti OSM vicini altrettanto plausibili</span>`);
+  const onlyAmb = legendItem(legendEl, ONLY_AMB, "aria-checked", "lg-switch",
+    `<span class="swatch halo"></span><span class="name">Solo Ambigui</span><span class="lg-n"></span><span class="tip">Mostra solo le stazioni con più oggetti OSM vicini altrettanto plausibili (anello interno negli aggregati)</span>`);
   onlyAmb.setAttribute("role", "switch");
 
   document.getElementById("dump").href = `${API}/v1/dumps/latest.osm.pbf`;
@@ -151,28 +161,56 @@
     return g.getImageData(0, 0, w, h);
   }
 
-  // "+" bianco dentro i punti "Solo PUN": li distingue dagli altri anche senza i colori.
-  // Misura in px CSS a icon-size 1, cioè sul punto più grande (raggio 10).
-  const PLUS = { size: 11, bar: 2.5, ratio: 4 };
-  function plusImage() {
-    const n = PLUS.size * PLUS.ratio, bar = PLUS.bar * PLUS.ratio, c = document.createElement("canvas");
-    c.width = c.height = n;
+  // Punto completo di una stazione: disco dell'abbinamento con il suo segno e anello dei tag.
+  // Copre il cerchio del livello "stations", che appare prima perché non aspetta le icone
+  // della mappa di base. Misure in px CSS a icon-size 1, cioè sul punto più grande.
+  const POINT = { r: 10, ring: 3.5, plain: 2, ratio: 4 };
+  function pointImage(match, tag) {
+    const { r, ratio } = POINT, ring = tag in DASH ? POINT.ring : POINT.plain, half = r + POINT.ring + 1, c = document.createElement("canvas");
+    c.width = c.height = 2 * half * ratio;
     const g = c.getContext("2d");
+    g.scale(ratio, ratio);
+    g.translate(half, half);
+    const circle = (radius, dash = []) => {
+      const deg = (2 * Math.PI * radius) / 360;
+      g.setLineDash(dash.map((v) => v * deg));
+      g.lineDashOffset = ((dash[0] || 0) / 2) * deg;
+      g.beginPath();
+      g.arc(0, 0, radius, 0, 2 * Math.PI);
+    };
+    circle(r + ring);
     g.fillStyle = "#fff";
-    g.fillRect(0, (n - bar) / 2, n, bar);
-    g.fillRect((n - bar) / 2, 0, bar, n);
-    return g.getImageData(0, 0, n, n);
+    g.fill();
+    if (tag in DASH) {
+      circle(r + ring / 2, DASH[tag]);
+      g.strokeStyle = TAG_COLOR[tag];
+      g.lineWidth = ring;
+      g.stroke();
+    }
+    circle(r);
+    g.fillStyle = COLOR[match];
+    g.fill();
+    g.scale(1.1, 1.1);
+    g.translate(-6, -6);
+    g.strokeStyle = "#fff";
+    g.lineWidth = 2;
+    g.lineCap = "round";
+    g.stroke(new Path2D(MARK[match]));
+    return g.getImageData(0, 0, c.width, c.height);
   }
 
   // Disegnate quando servono, anche dopo un cambio della mappa di base.
   const ARROWS = Object.fromEntries([...MATCH, ["alt", AMB_COLOR]].map(([t, color]) => ["arrow-" + t, color]));
   map.on("styleimagemissing", ({ id }) => {
     if (map.hasImage(id)) return;
-    if (id === "plus") map.addImage(id, plusImage(), { pixelRatio: PLUS.ratio });
+    const [, match, tag] = id.match(/^point-(\w+)\|(\w*)$/) || [];
+    if (match in MARK) map.addImage(id, pointImage(match, tag), { pixelRatio: POINT.ratio });
     if (ARROWS[id]) map.addImage(id, arrowImage(ARROWS[id]), { pixelRatio: ARROW.ratio });
   });
 
-  map.on("load", () => {
+  // I dati non aspettano la mappa di base: gli aggregati si disegnano appena arrivano, i
+  // punti appena c'è lo stile, senza attendere tile e icone.
+  map.once("style.load", () => {
     for (const id of ["stations", "links", "arrows", "osmpos"]) map.addSource(id, { type: "geojson", data: empty });
 
     // Linea continua PUN → OSM con la punta di freccia sull'oggetto OSM.
@@ -202,18 +240,22 @@
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 9, 13, 12, 17, 16],
                "circle-color": "rgba(124,58,237,0.12)", "circle-stroke-width": 2, "circle-stroke-color": AMB_COLOR } });
     // Stazione (posizione PUN, o OSM per "Solo OSM"): colore = abbinamento, anello = stato dei tag.
-    // Le "Solo PUN" stanno sopra le altre, così il loro "+" non finisce su un altro punto.
+    // Le "Solo PUN" stanno sopra le altre.
+    const scale = (px) => ["interpolate", ["linear"], ["zoom"], 8, px * 0.5, 13, px * 0.7, 17, px];
+    const onTop = ["case", ["==", ["get", "match_type"], "pun_only"], 1, 0];
+    const ringed = (yes, no) => ["match", ["get", "tag_status"], Object.keys(DASH), yes, no];
+    const strokeWidth = (k) => ringed(POINT.ring * k, POINT.plain * k);
     map.addLayer({ id: "stations", type: "circle", source: "stations",
-      layout: { "circle-sort-key": ["case", ["==", ["get", "match_type"], "pun_only"], 1, 0] },
+      layout: { "circle-sort-key": onTop },
       paint: {
-        "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 5, 13, 7, 17, 10],
+        "circle-radius": scale(POINT.r),
         "circle-color": colorExpr,
-        "circle-stroke-width": ["match", ["get", "tag_status"], ["ok", "missing", "conflict"], 3, 1.5],
-        "circle-stroke-color": ["match", ["get", "tag_status"], ...["ok", "missing", "conflict"].flatMap((t) => [t, TAG_COLOR[t]]), "#fff"],
+        "circle-stroke-width": ["interpolate", ["linear"], ["zoom"], 8, strokeWidth(0.5), 13, strokeWidth(0.7), 17, strokeWidth(1)],
+        "circle-stroke-color": ["match", ["get", "tag_status"], ...Object.keys(DASH).flatMap((t) => [t, TAG_COLOR[t]]), "#fff"],
       } });
-    map.addLayer({ id: "plus", type: "symbol", source: "stations", filter: ["==", ["get", "match_type"], "pun_only"],
-      layout: { "icon-image": "plus", "icon-allow-overlap": true, "icon-ignore-placement": true,
-                "icon-size": ["interpolate", ["linear"], ["zoom"], 8, 0.5, 13, 0.7, 17, 1] } });
+    map.addLayer({ id: "points", type: "symbol", source: "stations",
+      layout: { "icon-image": ["concat", "point-", ["get", "match_type"], "|", ["coalesce", ["get", "tag_status"], ""]],
+                "icon-allow-overlap": true, "icon-ignore-placement": true, "symbol-sort-key": onTop, "icon-size": scale(1) } });
 
     for (const layer of ["stations", "osmpos"]) {
       map.on("mouseenter", layer, () => (map.getCanvas().style.cursor = "pointer"));
@@ -224,9 +266,7 @@
       const f = map.queryRenderedFeatures(e.point, { layers: ["stations", "osmpos"] })[0];
       if (f) openPopup(f.properties.id, UI.pointOf(f));
     });
-    map.on("moveend", update);
-    update();
-    if (UI.linkedId) openLinked(UI.linkedId);
+    render();
   });
 
   // ---------------------------------------------------------------- dati per tile
@@ -242,6 +282,14 @@
   const cache = new Map();  // "z/x/y" -> {clustered, features}
   const pending = new Set();
   let generation = null;
+  let failed = null; // ultimo errore delle tile: null se l'ultima richiesta è andata bene
+
+  // Un server che non risponde conta come un errore, dopo un po'.
+  async function getJSON(url) {
+    const res = await fetch(url, { signal: AbortSignal.timeout(20000) });
+    if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+    return res.json();
+  }
 
   const lon2x = (lon, z) => Math.floor(((lon + 180) / 360) * 2 ** z);
   const lat2y = (lat, z) => {
@@ -283,18 +331,18 @@
     const key = `${z}/${x}/${y}`;
     if (pending.has(key)) return;
     pending.add(key);
+    failed = null;
     try {
       const q = new URLSearchParams({ bbox: tileBbox(z, x, y).map((v) => v.toFixed(6)).join(","),
                                       limit: String(z >= POINTS_FROM_TZ ? TILE_LIMIT : 1), grid: String(GRID) });
-      const res = await fetch(`${API}/v1/stations?${q}`);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const fc = await res.json();
+      const fc = await getJSON(`${API}/v1/stations?${q}`);
       if (generation !== null && fc.generation !== generation) cache.clear(); // nuovi dati sul server
       generation = fc.generation;
       if (!fc.clustered) fc.features.forEach((f) => normProps(f.properties));
       remember(key, { clustered: !!fc.clustered, features: fc.features });
     } catch (err) {
       console.error(key, err);
+      failed = err;
     } finally {
       pending.delete(key);
     }
@@ -305,7 +353,7 @@
     const tiles = visibleTiles();
     const missing = tiles.filter(([z, x, y]) => !cached(z, x, y));
     render();
-    if (!missing.length) return;
+    if (!missing.length) return showFailure(null);
     const loading = document.getElementById("loading");
     loading.hidden = false;
     loads++;
@@ -317,7 +365,25 @@
         render();
       }
     }));
-    if (--loads === 0) loading.hidden = true;
+    if (--loads > 0) return;
+    loading.hidden = true;
+    showFailure(visibleTiles().every(([z, x, y]) => cached(z, x, y)) ? null : failed);
+  }
+
+  // Una mappa vuota sembrerebbe senza stazioni: se mancano dati si dice. Senza errori si
+  // toglie solo questo avviso, non gli altri.
+  let failureShown = false;
+  function showFailure(err) {
+    if (err || failureShown) UI.dataError(err, retry);
+    failureShown = !!err;
+  }
+  let linked = UI.linkedId; // stazione dell'indirizzo ancora da aprire
+  function retry() {
+    showFailure(null);
+    loadStatus();
+    loadStats();
+    if (linked) openLinked(linked);
+    update();
   }
 
   // ---------------------------------------------------------------- disegno
@@ -342,7 +408,6 @@
   }
 
   function render() {
-    if (!map.getSource("stations")) return;
     const seen = new Set();
     const points = [], out = { links: [], arrows: [], osmpos: [] };
     const clusters = [];
@@ -367,10 +432,29 @@
         if (p.ambiguous) for (const c of p.candidates || []) addLink(out, p.id, p.match_type, from, [c.lon, c.lat], true);
       }
     }
-    map.getSource("stations").setData({ type: "FeatureCollection", features: points });
-    for (const k of ["links", "arrows", "osmpos"]) map.getSource(k).setData({ type: "FeatureCollection", features: out[k] });
+    // Prima che lo stile sia pronto ci sono solo gli aggregati.
+    for (const [k, features] of Object.entries({ stations: points, ...out })) map.getSource(k)?.setData({ type: "FeatureCollection", features });
     renderClusters(clusters);
+    shown = points;
+    if (points.length || markers.size) UI.drawn();
+    UI.refreshObjects();
   }
+
+  // Elenco delle stazioni nella vista, per chi non usa il mouse: le stesse della mappa.
+  let shown = [];
+  UI.setObjects({
+    title: "Stazioni nella vista",
+    rows() {
+      if (!shown.length && markers.size) return "Avvicinati per vedere le singole stazioni";
+      const view = map.getBounds();
+      return shown.filter((f) => view.contains(f.geometry.coordinates)).map(({ geometry, properties: p }) => ({
+        id: p.id, at: geometry.coordinates, color: COLOR[p.match_type], mark: MARK_NAME[p.match_type],
+        title: p.pun?.operator || p.osm?.operator || "Stazione di ricarica",
+        sub: [NAME[p.match_type], p.tag_status && NAME[p.tag_status], p.ambiguous && "Ambiguo"].filter(Boolean).join(" · "),
+      }));
+    },
+    open: (row) => openPopup(row.id, row.at),
+  });
 
   const MIN_SPACING = 110; // distanza minima in px tra i centri di due aggregati
   const pieRadius = (total) => Math.round(21 + 7 * Math.log10(total + 1));
@@ -443,7 +527,7 @@
       el.addEventListener("blur", hideDetails);
       markers.set(sig, new maplibregl.Marker({ element: el }).setLngLat(center).addTo(map));
       // Dopo addTo, che mette un'etichetta generica in inglese.
-      el.setAttribute("aria-label", `${NUM.format(total)} ${total === 1 ? "stazione" : "stazioni"}, ${PCT0.format((c.counts.pun_only || 0) / total)} solo PUN. Ingrandisci`);
+      el.setAttribute("aria-label", `${UI.num(total)} ${total === 1 ? "stazione" : "stazioni"}, ${PCT0.format((c.counts.pun_only || 0) / total)} solo PUN. Ingrandisci`);
     }
     for (const [sig, m] of markers) {
       if (keep.has(sig)) continue;
@@ -488,19 +572,18 @@
     el.className = "pie";
     el.innerHTML = `<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
       <circle cx="${r}" cy="${r}" r="${r}" class="bg"/>${paths}
-      <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" font-size="${Math.max(10, Math.round(r3 * 0.68))}">${NUM.format(total)}</text></svg>`;
+      <text x="50%" y="50%" text-anchor="middle" dominant-baseline="central" font-size="${Math.max(10, Math.round(r3 * 0.68))}">${UI.num(total)}</text></svg>`;
     return el;
   }
 
   function pieDetails(counts, tags, amb, total) {
-    const row = (sw, name, n) => `<tr><td>${sw}${name}</td><td class="n">${PCT.format(n / total)}</td><td class="n">${NUM.format(n)}</td></tr>`;
-    const m = counts.slice().sort((a, b) => b[1] - a[1])
-      .map(([t, n]) => row(matchSwatch("sw", t), NAME[t], n)).join("");
-    const t = TAGS.filter(([k]) => tags[k])
-      .map(([k]) => row(`<span class="sw ring" style="border-color:${PIE_TAG_COLOR[k]}"></span>`, NAME[k], tags[k])).join("");
-    const a = amb ? row(`<span class="sw halo"></span>`, "Ambiguo", amb) : "";
-    return `<div class="pie-details"><b>${NUM.format(total)} stazioni</b><table>${m}
-      ${t || a ? `<tr class="sep"><td colspan="3"></td></tr>${t}${a}` : ""}</table>
+    const row = (sw, name, n) => `<tr><td>${sw}${name}</td><td class="n">${PCT.format(n / total)}</td><td class="n">${UI.num(n)}</td></tr>`;
+    const head = (title, ring) => `<tr class="ring-name"><td colspan="3">${title}: ${ring}</td></tr>`;
+    const m = counts.slice().sort((a, b) => b[1] - a[1]).map(([t, n]) => row(matchSwatch(t), NAME[t], n)).join("");
+    const t = TAGS.filter(([k]) => tags[k]).map(([k]) => row(tagSwatch(k), NAME[k], tags[k])).join("");
+    return `<div class="pie-details"><b>${UI.num(total)} ${total === 1 ? "stazione" : "stazioni"}</b><table>
+      ${head("Abbinamento", "anello esterno")}${m}${t ? head("Tag", "anello medio") + t : ""}
+      ${amb ? head("Candidati", "anello interno") + row(`<span class="sw halo"></span>`, "Ambiguo", amb) : ""}</table>
       <div class="hint">Clic per ingrandire</div></div>`;
   }
 
@@ -609,11 +692,11 @@
       .map((s) => `<span class="chip ${s}">${STATES[s].icon} ${counts[s]} ${STATES[s][counts[s] === 1 ? "one" : "many"]}</span>`).join("") : "";
     const none = '<span class="none">—</span>';
     const body = rows.map((r) => `<tr class="${r.st}" title="${STATES[r.st].label}">
-        <td class="st">${STATES[r.st].icon}</td><th>${wikiKey(r.k, r.ov ?? r.pv)}</th>
+        <td class="st"><span aria-hidden="true">${STATES[r.st].icon}</span><span class="sr-only">${STATES[r.st].label}</span></td><th>${wikiKey(r.k, r.ov ?? r.pv)}</th>
         ${hasPun ? `<td>${r.pv == null ? none : soft(r.pv)}${r.site != null ? ` <span class="site-sum" title="Somma delle voci PUN dello stesso sito">(sito: ${soft(r.site)})</span>` : ""}</td>` : ""}
         ${hasOsm ? `<td>${r.ov == null ? none : soft(r.ov)}</td>` : ""}</tr>`).join("");
     return `${summary ? `<div class="chips">${summary}</div>` : ""}
-      <table class="diff-table"><tr><th></th><th>Tag</th>${hasPun ? "<th>PUN</th>" : ""}${hasOsm ? "<th>OSM</th>" : ""}</tr>${body}</table>`;
+      <table class="diff-table"><tr><th><span class="sr-only">Stato</span></th><th>Tag</th>${hasPun ? "<th>PUN</th>" : ""}${hasOsm ? "<th>OSM</th>" : ""}</tr>${body}</table>`;
   }
 
   function badges(d) {
@@ -622,19 +705,18 @@
     return out.join("");
   }
 
-  async function fetchStation(id) {
-    const res = await fetch(`${API}/v1/stations/${encodeURIComponent(id)}`);
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return normProps((await res.json()).properties);
-  }
+  const fetchStation = async (id) => normProps((await getJSON(`${API}/v1/stations/${encodeURIComponent(id)}`)).properties);
   // Stazione scritta nell'indirizzo (?r=<id>, gestito da ui.js): si apre al caricamento.
   async function openLinked(id) {
     try {
       const data = await fetchStation(id), { lon, lat } = data.pun || data.osm;
+      linked = null;
       if (!hadPosition) map.jumpTo({ center: [lon, lat], zoom: 17 });
       openPopup(id, [lon, lat], data);
     } catch (err) {
       console.error(id, err);
+      if (err.status !== 404) return showFailure(err);
+      linked = null;
       UI.notice("La stazione del collegamento non è disponibile", "Chiudi", () => UI.notice(""));
     }
   }
@@ -644,7 +726,7 @@
     try {
       data ??= await fetchStation(id);
     } catch (err) {
-      popup.setHTML(`Impossibile caricare i dettagli: ${esc(err.message)}`);
+      popup.setHTML(`<div class="popup">${esc(UI.errorText(err))}</div>`);
       return;
     }
     const pun = data.pun, osm = data.osm, diff = data.diff || {};
@@ -660,11 +742,12 @@
       const missing = Object.fromEntries(Object.entries(diff)
         .filter(([, d]) => d[2] === "missing" && String(d[0]).length <= 255).map(([k, d]) => [k, String(d[0])]));
       const n = Object.keys(missing).length;
+      const main = n || data.tag_status === "conflict" ? "ed primary" : "ed"; // colorato solo se c'è qualcosa da fare
       links.push(`<a href="${osm.url}" target="_blank" rel="noopener">OSM ${t}/${osm.id}</a>`);
       const idUrl = `https://www.openstreetmap.org/edit?editor=id&${t}=${osm.id}#${idHash({})}`;
       editors.push(n
-        ? `<button type="button" class="ed primary" data-open="${esc(idUrl)}" data-copy="${esc(tagText(missing))}" title="Apre iD e copia i tag mancanti, da incollare nella vista testo dei tag">iD: aggiungi ${n} tag mancanti</button>`
-        : `<a class="ed primary" href="${esc(idUrl)}" target="_blank" rel="noopener">Modifica in iD</a>`);
+        ? `<button type="button" class="${main}" data-open="${esc(idUrl)}" data-copy="${esc(tagText(missing))}" title="Apre iD e copia i tag mancanti, da incollare nella vista testo dei tag">iD: aggiungi ${n} tag mancanti</button>`
+        : `<a class="${main}" href="${esc(idUrl)}" target="_blank" rel="noopener">Modifica in iD</a>`);
       editors.push(`<button type="button" class="ed" data-josm="${attr({ lat: osm.lat, lon: osm.lon, select: `${t}${osm.id}`,
         addtags: n ? josmTagParam(missing) : "" })}">${n ? `JOSM: aggiungi ${n} tag mancanti` : "Apri in JOSM"}</button>`);
     } else {
@@ -675,12 +758,12 @@
     }
     const cands = (data.candidates || []).map((c) =>
       `<li><a href="https://www.openstreetmap.org/${OSM_TYPE[c.osm_type]}/${c.osm_id}" target="_blank" rel="noopener">${OSM_TYPE[c.osm_type]}/${c.osm_id}</a>
-       · ${NUM.format(c.distance_m)} m${c.operator ? ` · ${esc(c.operator)}` : ""}${c.taken ? " · già abbinato a un'altra stazione PUN" : ""}</li>`).join("");
+       · ${UI.num(c.distance_m)} m${c.operator ? ` · ${esc(c.operator)}` : ""}${c.taken ? " · già abbinato a un'altra stazione PUN" : ""}</li>`).join("");
     const candTitle = data.ambiguous ? "Altri candidati OSM altrettanto plausibili" : "Oggetti OSM più vicini";
     popup.setHTML(`<div class="popup">
-      <h3>${esc(ptags.operator || otags.operator || otags.name || "Stazione di ricarica")}</h3>
+      <h2>${esc(ptags.operator || otags.operator || otags.name || "Stazione di ricarica")}</h2>
       <div class="badges">${badges(data)}</div>
-      <div>${DESC[data.match_type]}${data.distance_m != null ? ` · <b>${NUM.format(data.distance_m)} m</b> di distanza` : ""}</div>
+      <div>${DESC[data.match_type]}${data.distance_m != null ? ` · <b>${UI.num(data.distance_m)} m</b> di distanza` : ""}</div>
       ${pun ? `<div>${esc(address(ptags))} ${esc(ptags["addr:city"] || "")} · ${ptags.capacity ? `${esc(ptags.capacity)} ${ptags.capacity === "1" ? "punto" : "punti"} di ricarica` : "Stazione PUN"}</div>` : ""}
       <div class="links">${links.join("")}</div>
       ${editors.length ? `<div class="editors">${editors.join("")}</div>` : ""}
@@ -714,7 +797,7 @@
   async function loadStats() {
     try {
       const s = await (await fetch(`${API}/v1/stats`)).json();
-      const set = (key, n) => (legendItems[key].btn.querySelector(".lg-n").textContent = NUM.format(n || 0));
+      const set = (key, n) => (legendItems[key].btn.querySelector(".lg-n").textContent = UI.num(n || 0));
       for (const [t] of MATCH) set("m:" + t, s.counts[t]);
       const found = FOUND.reduce((n, t) => n + (s.counts[t] || 0), 0), total = found + (s.counts.pun_only || 0);
       if (total) UI.setCompleteness(found, total, "delle stazioni PUN è su OSM");
@@ -726,6 +809,9 @@
     } catch (err) { /* i totali sono facoltativi */ }
   }
 
+  map.on("moveend", update);
+  update();
+  if (linked) openLinked(linked);
   loadStatus();
   loadStats();
   setInterval(() => { loadStatus(); loadStats(); }, 5 * 60 * 1000);
