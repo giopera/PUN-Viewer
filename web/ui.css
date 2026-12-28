@@ -14,6 +14,7 @@
 [data-site="signs"] { --accent: #c01f2e; }
 [data-site="museums"] { --accent: #7e3a93; }
 [data-site="pharmacies"] { --accent: #0f766e; }
+[data-site="poste"] { --accent: #4338ca; }
 [data-site="natura"] { --accent: #4d7c0f; }
 [data-site="transit"] { --accent: #be185d; }
 /* Tema scuro: data-theme sulla pagina; i lampioni sono sempre scuri. */
@@ -30,6 +31,7 @@
 [data-theme="dark"] [data-site="signs"] { --accent: #d43c4a; }
 [data-theme="dark"] [data-site="museums"] { --accent: #9e59b4; }
 [data-theme="dark"] [data-site="pharmacies"] { --accent: #12837a; }
+[data-theme="dark"] [data-site="poste"] { --accent: #6d63e0; }
 [data-theme="dark"] [data-site="natura"] { --accent: #56811c; }
 [data-theme="dark"] [data-site="transit"] { --accent: #db2777; }
 * { box-sizing: border-box; }
