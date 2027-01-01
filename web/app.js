@@ -126,11 +126,11 @@
   // Simboli della legenda e dei riquadri, con gli stessi segni dei punti sulla mappa.
   const matchSwatch = (t) => UI.swatch(COLOR[t], MARK_NAME[t]);
   const tagSwatch = (t) => UI.ring(TAG_COLOR[t], t);
-  legendGroup("Abbinamento", { ring: "anello esterno", scope: "in Italia" }, "m:", MATCH, matchSwatch);
-  legendGroup("Tag", { ring: "anello medio" }, "t:", TAGS, tagSwatch);
+  legendGroup("Abbinamento", { ring: "Anello Esterno", scope: "in Italia" }, "m:", MATCH, matchSwatch);
+  legendGroup("Tag", { ring: "Anello Medio" }, "t:", TAGS, tagSwatch);
   // Interruttore: spento non nasconde nulla, acceso lascia solo le stazioni ambigue.
   const onlyAmb = legendItem(legendEl, ONLY_AMB, "aria-checked", "lg-switch",
-    `<span class="swatch halo"></span><span class="name">Solo Ambigui</span><span class="lg-n"></span><span class="tip">Mostra solo le stazioni con più oggetti OSM vicini altrettanto plausibili (anello interno negli aggregati)</span>`);
+    `<span class="swatch halo"></span><span class="name">Solo Ambigui</span><span class="lg-n"></span><span class="tip">Mostra solo le stazioni con più oggetti OSM vicini altrettanto plausibili (Anello Interno negli aggregati)</span>`);
   onlyAmb.setAttribute("role", "switch");
 
   document.getElementById("dump").href = `${API}/v1/dumps/latest.osm.pbf`;
@@ -582,8 +582,8 @@
     const m = counts.slice().sort((a, b) => b[1] - a[1]).map(([t, n]) => row(matchSwatch(t), NAME[t], n)).join("");
     const t = TAGS.filter(([k]) => tags[k]).map(([k]) => row(tagSwatch(k), NAME[k], tags[k])).join("");
     return `<div class="pie-details"><b>${UI.num(total)} ${total === 1 ? "stazione" : "stazioni"}</b><table>
-      ${head("Abbinamento", "anello esterno")}${m}${t ? head("Tag", "anello medio") + t : ""}
-      ${amb ? head("Candidati", "anello interno") + row(`<span class="sw halo"></span>`, "Ambiguo", amb) : ""}</table>
+      ${head("Abbinamento", "Anello Esterno")}${m}${t ? head("Tag", "Anello Medio") + t : ""}
+      ${amb ? head("Candidati", "Anello Interno") + row(`<span class="sw halo"></span>`, "Ambiguo", amb) : ""}</table>
       <div class="hint">Clic per ingrandire</div></div>`;
   }
 
